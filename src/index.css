@@ -11,3 +11,24 @@ body {
   border-color: #1e293b;
   fill: #cbd5e1;
 }
+
+/* Walkthrough: the selected step's edges draw themselves in, then dots ride along them. */
+.flow-draw path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: flow-draw 0.6s ease-out forwards;
+}
+@keyframes flow-draw {
+  to { stroke-dashoffset: 0; }
+}
+.flow-dots {
+  opacity: 0;
+  animation: flow-dots-in 0.3s 0.5s forwards;
+}
+@keyframes flow-dots-in {
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-draw path { animation: none; stroke-dashoffset: 0; }
+  .flow-dots { display: none; }
+}
