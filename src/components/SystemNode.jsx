@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Minimize2 } from 'lucide-react';
 import { LAYERS, CRITICALITY } from '../lib/layers';
 import { NodeHeader, TechChips, IoList, Responsibilities, FailureModes } from './NodeDetails';
 
@@ -25,7 +25,8 @@ function CompactNode({ data, selected }) {
 
   return (
     <div
-      className={`flex w-[150px] items-center gap-1.5 rounded-lg border-2 bg-slate-900 p-2 shadow-lg transition-opacity duration-200 ${layer.accent} ${
+      title="Click for details"
+      className={`flex w-[150px] cursor-pointer items-center gap-1.5 rounded-lg border-2 bg-slate-900 p-2 shadow-lg transition-opacity duration-200 ${layer.accent} ${
         selected ? 'ring-2 ring-white/50' : ''
       } ${data.dimmed ? 'opacity-25' : 'opacity-100'}`}
     >
@@ -53,8 +54,21 @@ function FullNode({ data, selected }) {
     >
       <Handles />
 
-      <header className="border-b border-slate-800 p-3">
-        <NodeHeader data={data} />
+      <header className="flex items-start gap-1 border-b border-slate-800 p-3">
+        <div className="min-w-0 flex-1">
+          <NodeHeader data={data} />
+        </div>
+        {data.onCollapse && (
+          <button
+            type="button"
+            onClick={data.onCollapse}
+            aria-label={`Collapse ${data.label}`}
+            title="Collapse"
+            className="nodrag -mr-1 rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-slate-200"
+          >
+            <Minimize2 size={14} />
+          </button>
+        )}
       </header>
 
       <div className="space-y-2 p-3">

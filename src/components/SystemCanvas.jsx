@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ReactFlow,
   Background,
@@ -7,27 +7,34 @@ import {
   ConnectionMode,
   MarkerType,
   useNodesState,
+  useReactFlow,
 } from '@xyflow/react';
+import { useShortcuts } from '../hooks/useShortcuts';
 import SystemNode from './SystemNode';
-import { toMobileLayout } from '../lib/mobileLayout';
+import FlowEdge from './FlowEdge';
+import { toMobileLayout, toDesktopLayout } from '../lib/mobileLayout';
 
 const nodeTypes = { systemNode: SystemNode };
+const edgeTypes = { flow: FlowEdge };
 const CIRCLED = ['⓪', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'];
 
 // Visual styling is derived from edge.data.flow so the JSON stays purely semantic.
-function styleEdge(edge, flows, activeStep, compact) {
+function styleEdge(edge, flows, activeStep) {
   const { flow, payload, steps = [], bidirectional } = edge.data;
   const { color, animated = true } = flows[flow];
   const active = activeStep == null || steps.includes(activeStep);
+  const highlight = activeStep != null && active;
   const marker = { type: MarkerType.ArrowClosed, color, width: 18, height: 18 };
   const stepLabel = steps.map((s) => CIRCLED[s]).join('');
-  // On phones, payload text only appears for the selected step; otherwise just the step number.
-  const showPayload = !compact || (activeStep != null && active);
+  // Nodes start compact, so payload text only appears for the selected step; otherwise just the step number.
+  const showPayload = activeStep != null && active;
 
   return {
     ...edge,
-    type: 'smoothstep',
-    animated: animated && active,
+    type: 'flow',
+    // A selected step gets travelling dots instead of the marching-ants dash.
+    animated: animated && active && !highlight,
+    data: { ...edge.data, highlight, stepKey: activeStep },
     label: (showPayload ? `${stepLabel} ${payload}` : stepLabel).trim() || undefined,
     markerEnd: marker,
     markerStart: bidirectional ? marker : undefined,
@@ -40,32 +47,83 @@ function styleEdge(edge, flows, activeStep, compact) {
   };
 }
 
+// Lives inside <ReactFlow> so it can reach the viewport.
+function FitViewShortcut({ padding }) {
+  const { fitView } = useReactFlow();
+  // Not while a modal (shortcut help, mobile node sheet) covers the canvas.
+  useShortcuts({ f: () => (document.querySelector('[aria-modal="true"]') ? false : fitView({ padding, duration: 400 })) });
+  return null;
+}
+
 export default function SystemCanvas({ system, activeStep, compact = false, onNodeSelect }) {
-  const layout = useMemo(() => (compact ? toMobileLayout(system) : system), [system, compact]);
+  const layout = useMemo(() => (compact ? toMobileLayout(system) : toDesktopLayout(system)), [system, compact]);
+
+  // Desktop: every node starts as a compact card; clicked ones expand to the full card.
+  const [expanded, setExpanded] = useState(() => new Set());
+  const toggleExpanded = useCallback(
+    (id) =>
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        next.has(id) ? next.delete(id) : next.add(id);
+        return next;
+      }),
+    [],
+  );
 
   // Local state so users can drag nodes; the parent remounts this per system/layout via `key`.
   const [nodes, , onNodesChange] = useNodesState(layout.nodes);
 
   const edges = useMemo(
-    () => layout.edges.map((e) => styleEdge(e, system.flows, activeStep, compact)),
-    [layout, system.flows, activeStep, compact],
+    () => layout.edges.map((e) => styleEdge(e, system.flows, activeStep)),
+    [layout, system.flows, activeStep],
   );
 
   const displayNodes = useMemo(() => {
-    if (activeStep == null) return nodes;
-    const involved = new Set(
-      system.edges.filter((e) => e.data.steps?.includes(activeStep)).flatMap((e) => [e.source, e.target]),
-    );
-    return nodes.map((n) => ({ ...n, data: { ...n.data, dimmed: !involved.has(n.id) } }));
-  }, [nodes, system.edges, activeStep]);
+    const involved =
+      activeStep == null
+        ? null
+        : new Set(system.edges.filter((e) => e.data.steps?.includes(activeStep)).flatMap((e) => [e.source, e.target]));
+    return nodes.map((n) => {
+      const open = !compact && expanded.has(n.id);
+      return {
+        ...n,
+        zIndex: open ? 10 : 0, // expanded cards float over their neighbours
+        data: {
+          ...n.data,
+          compact: !open,
+          dimmed: involved ? !involved.has(n.id) : false,
+          onCollapse: open ? () => toggleExpanded(n.id) : undefined,
+        },
+      };
+    });
+  }, [nodes, system.edges, activeStep, compact, expanded, toggleExpanded]);
+
+  const openNode = (id) => {
+    if (onNodeSelect) onNodeSelect(id);
+    else if (!expanded.has(id)) toggleExpanded(id);
+  };
+  const onNodeClick = (_, node) => openNode(node.id);
+
+  // React Flow only fires onNodeClick for the mouse; Enter/Space on a focused node
+  // (the wrapper carries data-id) opens it too, so keyboard users can reach details.
+  const onKeyDown = (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (!e.target.classList?.contains('react-flow__node')) return;
+    const id = e.target.getAttribute('data-id');
+    if (id) openNode(id);
+  };
 
   return (
     <ReactFlow
       nodes={displayNodes}
       edges={edges}
       onNodesChange={onNodesChange}
-      onNodeClick={onNodeSelect ? (_, node) => onNodeSelect(node.id) : undefined}
+      onNodeClick={onNodeClick}
+      onKeyDown={onKeyDown}
+      // Selection must not lift a compact card above an expanded neighbour.
+      elevateNodesOnSelect={false}
       nodeTypes={nodeTypes}
+      edgeTypes={edgeTypes}
       connectionMode={ConnectionMode.Loose}
       nodesConnectable={false}
       nodesDraggable={!compact}
@@ -75,6 +133,7 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
       colorMode="dark"
       proOptions={{ hideAttribution: true }}
     >
+      <FitViewShortcut padding={compact ? 0.14 : 0.15} />
       <Background gap={24} color="#1e293b" />
       <Controls showInteractive={false} showZoom={!compact} />
       {!compact && (

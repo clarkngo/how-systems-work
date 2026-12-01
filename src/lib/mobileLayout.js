@@ -21,3 +21,18 @@ export function toMobileLayout(system) {
     })),
   };
 }
+
+// Desktop keeps the authored left-to-right shape, just pulled in so the ~150px
+// compact cards sit closer together. Clicking a card expands it in place.
+const DESKTOP_X_SCALE = 0.6; // 380px columns → ~230px
+const DESKTOP_Y_SCALE = 0.4; // 240/480px rows → ~96/192px
+
+export function toDesktopLayout(system) {
+  return {
+    nodes: system.nodes.map((n) => ({
+      ...n,
+      position: { x: n.position.x * DESKTOP_X_SCALE, y: n.position.y * DESKTOP_Y_SCALE },
+    })),
+    edges: system.edges,
+  };
+}
