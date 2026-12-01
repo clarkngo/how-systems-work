@@ -50,7 +50,8 @@ function styleEdge(edge, flows, activeStep) {
 // Lives inside <ReactFlow> so it can reach the viewport.
 function FitViewShortcut({ padding }) {
   const { fitView } = useReactFlow();
-  useShortcuts({ f: () => fitView({ padding, duration: 400 }) });
+  // Not while a modal (shortcut help, mobile node sheet) covers the canvas.
+  useShortcuts({ f: () => (document.querySelector('[aria-modal="true"]') ? false : fitView({ padding, duration: 400 })) });
   return null;
 }
 
@@ -97,9 +98,19 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
     });
   }, [nodes, system.edges, activeStep, compact, expanded, toggleExpanded]);
 
-  const onNodeClick = (_, node) => {
-    if (onNodeSelect) onNodeSelect(node.id);
-    else if (!expanded.has(node.id)) toggleExpanded(node.id);
+  const openNode = (id) => {
+    if (onNodeSelect) onNodeSelect(id);
+    else if (!expanded.has(id)) toggleExpanded(id);
+  };
+  const onNodeClick = (_, node) => openNode(node.id);
+
+  // React Flow only fires onNodeClick for the mouse; Enter/Space on a focused node
+  // (the wrapper carries data-id) opens it too, so keyboard users can reach details.
+  const onKeyDown = (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (!e.target.classList?.contains('react-flow__node')) return;
+    const id = e.target.getAttribute('data-id');
+    if (id) openNode(id);
   };
 
   return (
@@ -108,6 +119,9 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
       edges={edges}
       onNodesChange={onNodesChange}
       onNodeClick={onNodeClick}
+      onKeyDown={onKeyDown}
+      // Selection must not lift a compact card above an expanded neighbour.
+      elevateNodesOnSelect={false}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       connectionMode={ConnectionMode.Loose}

@@ -1,8 +1,9 @@
-import { memo } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { EdgeLabelRenderer, getSmoothStepPath } from '@xyflow/react';
 
 const DOTS = 3;
 const DOT_DURATION = 1.8; // seconds for one dot to travel the edge
+const DRAW_IN = 0.6; // matches the flow-draw CSS animation
 
 // Smoothstep edge with a walkthrough mode: when data.highlight is set (the edge belongs
 // to the selected step) it draws the line in and sends dots along it in the flow direction.
@@ -10,6 +11,18 @@ function FlowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
   const { highlight, stepKey, bidirectional } = data;
   const [d, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 12 });
   const pathId = `flow-path-${id}`;
+  const dotsRef = useRef(null);
+
+  // SMIL `begin` offsets count from page load, so start the dots from here instead:
+  // after the draw-in, staggered, each hidden until its own animation begins.
+  useEffect(() => {
+    if (!highlight || !dotsRef.current) return;
+    dotsRef.current.querySelectorAll('animateMotion').forEach((anim, i) => {
+      const show = () => (anim.parentElement.style.opacity = 1);
+      anim.addEventListener('beginEvent', show, { once: true });
+      anim.beginElementAt?.(DRAW_IN + (i * DOT_DURATION) / DOTS);
+    });
+  }, [highlight, stepKey]);
 
   return (
     <>
@@ -28,20 +41,20 @@ function FlowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
       </g>
 
       {highlight && (
-        <g className="flow-dots" key={`dots-${stepKey}`}>
+        <g className="flow-dots" key={`dots-${stepKey}`} ref={dotsRef}>
           {Array.from({ length: DOTS }, (_, i) => (
-            <circle key={i} r={3} fill={style.stroke} style={{ filter: `drop-shadow(0 0 4px ${style.stroke})` }}>
+            <circle key={i} r={3} fill={style.stroke} style={{ opacity: 0, filter: `drop-shadow(0 0 4px ${style.stroke})` }}>
               <animateMotion
                 dur={`${DOT_DURATION}s`}
-                begin={`${0.6 + (i * DOT_DURATION) / DOTS}s`}
+                begin="indefinite"
                 repeatCount="indefinite"
                 calcMode="spline"
                 keyTimes="0;1"
                 keySplines="0.4 0 0.6 1"
                 {...(bidirectional && i % 2 ? { keyPoints: '1;0' } : {})}
-                fill="freeze"
               >
-                <mpath href={`#${pathId}`} />
+                {/* xlinkHref as well: older WebKit only resolves mpath through xlink:href. */}
+                <mpath href={`#${pathId}`} xlinkHref={`#${pathId}`} />
               </animateMotion>
             </circle>
           ))}
