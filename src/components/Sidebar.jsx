@@ -1,4 +1,8 @@
+import { useMemo } from 'react';
 import { LAYERS } from '../lib/layers';
+import { computeImpact } from '../lib/breakage';
+import BreakPanel, { StatusBadge } from './BreakPanel';
+import DrillPanel from './DrillPanel';
 
 export function Legend({ flows }) {
   return (
@@ -23,13 +27,25 @@ export function Legend({ flows }) {
   );
 }
 
-export default function Sidebar({ system, activeStep, onStepChange }) {
+export default function Sidebar({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill }) {
+  const impact = useMemo(() => computeImpact(system, down), [system, down]);
+  // In a drill the steps show the symptoms, not what the learner has clicked.
+  const stepStatus = drill?.drill ? drill.drill.symptoms : impact.stepStatus;
+
   return (
     <aside className="flex w-80 flex-col gap-5 overflow-y-auto border-l border-slate-800 bg-slate-950 p-4">
       <section>
         <h2 className="text-base font-semibold text-slate-100">{system.title}</h2>
         <p className="mt-1 text-sm leading-relaxed text-slate-400">{system.summary}</p>
       </section>
+
+      {drill?.drill && (
+        <DrillPanel system={system} drill={drill.drill} stats={drill.stats} totalSystems={drill.totalSystems} onNext={drill.start} onStop={drill.stop} />
+      )}
+
+      {breakMode && !drill?.drill && (
+        <BreakPanel system={system} down={down} stepStatus={stepStatus} onToggleDown={onToggleDown} onRestore={onRestore} />
+      )}
 
       <section>
         <div className="mb-2 flex items-center justify-between">
@@ -54,7 +70,8 @@ export default function Sidebar({ system, activeStep, onStepChange }) {
                 >
                   <div className="flex gap-2 text-sm font-medium text-slate-200">
                     <span className="text-sky-400">{w.step}.</span>
-                    {w.title}
+                    <span className="min-w-0 flex-1">{w.title}</span>
+                    <StatusBadge status={stepStatus.get(w.step)} />
                   </div>
                   {active && <p className="mt-1 pl-5 text-xs leading-relaxed text-slate-400">{w.text}</p>}
                 </button>

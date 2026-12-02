@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { ChevronDown, Minimize2 } from 'lucide-react';
+import { ChevronDown, Minimize2, PowerOff } from 'lucide-react';
 import { LAYERS, CRITICALITY } from '../lib/layers';
 import { NodeHeader, TechChips, IoList, Responsibilities, FailureModes } from './NodeDetails';
 
@@ -18,15 +18,31 @@ const Handles = () =>
     <Handle key={side.id} id={side.id} type="source" position={side.position} className="!h-2 !w-2 !border-0 !bg-slate-500" />
   ));
 
-// Mobile: title and status only. Tapping opens the full details in a bottom sheet.
+// Border and hint for Break it mode; falls back to the layer colour otherwise.
+function breakStyle(data, accent) {
+  if (data.down) return { border: 'border-dashed border-red-500 bg-red-950/60', title: 'Down. Click to bring it back' };
+  if (data.eliminated) return { border: 'border-slate-700 grayscale brightness-50 line-through', title: 'Ruled out' };
+  if (data.breakMode) return { border: `${accent} cursor-crosshair`, title: data.pickTitle ?? 'Click to take it down' };
+  return { border: accent, title: 'Click for details' };
+}
+
+const DownBadge = () => (
+  <span className="flex shrink-0 items-center gap-1 rounded-full bg-red-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-red-300 ring-1 ring-red-500/40">
+    <PowerOff size={10} />
+    Down
+  </span>
+);
+
+// Title and status only. Click expands it (desktop) or opens the bottom sheet (mobile).
 function CompactNode({ data, selected }) {
   const layer = LAYERS[data.layer];
   const Icon = layer.icon;
+  const look = breakStyle(data, layer.accent);
 
   return (
     <div
-      title="Click for details"
-      className={`flex w-[150px] cursor-pointer items-center gap-1.5 rounded-lg border-2 bg-slate-900 p-2 shadow-lg transition-opacity duration-200 ${layer.accent} ${
+      title={look.title}
+      className={`flex w-[150px] cursor-pointer items-center gap-1.5 rounded-lg border-2 bg-slate-900 p-2 shadow-lg transition-opacity duration-200 ${look.border} ${
         selected ? 'ring-2 ring-white/50' : ''
       } ${data.dimmed ? 'opacity-25' : 'opacity-100'}`}
     >
@@ -34,11 +50,17 @@ function CompactNode({ data, selected }) {
       <div className={`shrink-0 rounded p-1 ${layer.chip}`}>
         <Icon size={14} />
       </div>
-      <div className="min-w-0 flex-1 text-[11px] leading-tight font-semibold text-slate-100">{data.label}</div>
-      <span
-        className={`h-2 w-2 shrink-0 rounded-full ${CRITICALITY[data.criticality].dot}`}
-        title={CRITICALITY[data.criticality].label}
-      />
+      <div className={`min-w-0 flex-1 text-[11px] leading-tight font-semibold ${data.down ? 'text-red-200' : 'text-slate-100'}`}>
+        {data.label}
+      </div>
+      {data.down ? (
+        <PowerOff size={12} className="shrink-0 text-red-400" aria-label="Down" />
+      ) : (
+        <span
+          className={`h-2 w-2 shrink-0 rounded-full ${CRITICALITY[data.criticality].dot}`}
+          title={CRITICALITY[data.criticality].label}
+        />
+      )}
     </div>
   );
 }
@@ -48,8 +70,9 @@ function FullNode({ data, selected }) {
 
   return (
     <div
+      title={data.breakMode ? breakStyle(data, '').title : undefined}
       className={`w-[300px] rounded-xl border-2 bg-slate-900/95 text-left shadow-xl backdrop-blur transition-opacity duration-200 ${
-        LAYERS[data.layer].accent
+        breakStyle(data, LAYERS[data.layer].accent).border
       } ${selected ? 'ring-2 ring-white/40' : ''} ${data.dimmed ? 'opacity-25' : 'opacity-100'}`}
     >
       <Handles />
@@ -58,6 +81,7 @@ function FullNode({ data, selected }) {
         <div className="min-w-0 flex-1">
           <NodeHeader data={data} />
         </div>
+        {data.down && <DownBadge />}
         {data.onCollapse && (
           <button
             type="button"

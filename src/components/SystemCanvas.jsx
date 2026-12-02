@@ -13,17 +13,20 @@ import { useShortcuts } from '../hooks/useShortcuts';
 import SystemNode from './SystemNode';
 import FlowEdge from './FlowEdge';
 import { toMobileLayout, toDesktopLayout } from '../lib/mobileLayout';
+import { computeImpact, STATUS } from '../lib/breakage';
 
 const nodeTypes = { systemNode: SystemNode };
 const edgeTypes = { flow: FlowEdge };
 const CIRCLED = ['⓪', '①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'];
 
 // Visual styling is derived from edge.data.flow so the JSON stays purely semantic.
-function styleEdge(edge, flows, activeStep) {
+// broken: 'failed' | 'degraded' | 'delayed' when an endpoint is down in Break it mode.
+function styleEdge(edge, flows, activeStep, broken) {
   const { flow, payload, steps = [], bidirectional } = edge.data;
-  const { color, animated = true } = flows[flow];
+  const { color: flowColor, animated = true } = flows[flow];
+  const color = broken ? STATUS[broken].color : flowColor;
   const active = activeStep == null || steps.includes(activeStep);
-  const highlight = activeStep != null && active;
+  const highlight = activeStep != null && active && !broken;
   const marker = { type: MarkerType.ArrowClosed, color, width: 18, height: 18 };
   const stepLabel = steps.map((s) => CIRCLED[s]).join('');
   // Nodes start compact, so payload text only appears for the selected step; otherwise just the step number.
@@ -33,12 +36,12 @@ function styleEdge(edge, flows, activeStep) {
     ...edge,
     type: 'flow',
     // A selected step gets travelling dots instead of the marching-ants dash.
-    animated: animated && active && !highlight,
+    animated: animated && active && !highlight && !broken,
     data: { ...edge.data, highlight, stepKey: activeStep },
     label: (showPayload ? `${stepLabel} ${payload}` : stepLabel).trim() || undefined,
     markerEnd: marker,
     markerStart: bidirectional ? marker : undefined,
-    style: { stroke: color, strokeWidth: active ? 2 : 1, opacity: active ? 1 : 0.15 },
+    style: { stroke: color, strokeWidth: active ? 2 : 1, opacity: active ? 1 : 0.15, strokeDasharray: broken ? '6 5' : undefined },
     labelStyle: { fill: '#e2e8f0', fontSize: 11, fontFamily: 'ui-monospace, monospace', opacity: active ? 1 : 0.3 },
     labelBgStyle: { fill: '#0f172a', fillOpacity: active ? 0.9 : 0.3 },
     labelBgPadding: [6, 3],
@@ -55,7 +58,8 @@ function FitViewShortcut({ padding }) {
   return null;
 }
 
-export default function SystemCanvas({ system, activeStep, compact = false, onNodeSelect }) {
+// breakMode: clicks pick components (Break it, or guessing in a drill) instead of opening them.
+export default function SystemCanvas({ system, activeStep, compact = false, onNodeSelect, breakMode = false, down, onToggleDown, eliminated, pickTitle }) {
   const layout = useMemo(() => (compact ? toMobileLayout(system) : toDesktopLayout(system)), [system, compact]);
 
   // Desktop: every node starts as a compact card; clicked ones expand to the full card.
@@ -73,9 +77,11 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
   // Local state so users can drag nodes; the parent remounts this per system/layout via `key`.
   const [nodes, , onNodesChange] = useNodesState(layout.nodes);
 
+  const { edgeStatus } = useMemo(() => computeImpact(system, down), [system, down]);
+
   const edges = useMemo(
-    () => layout.edges.map((e) => styleEdge(e, system.flows, activeStep)),
-    [layout, system.flows, activeStep],
+    () => layout.edges.map((e) => styleEdge(e, system.flows, activeStep, edgeStatus.get(e.id))),
+    [layout, system.flows, activeStep, edgeStatus],
   );
 
   const displayNodes = useMemo(() => {
@@ -92,14 +98,20 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
           ...n.data,
           compact: !open,
           dimmed: involved ? !involved.has(n.id) : false,
+          breakMode,
+          down: down?.has(n.id) ?? false,
+          eliminated: eliminated?.has(n.id) ?? false,
+          pickTitle,
           onCollapse: open ? () => toggleExpanded(n.id) : undefined,
         },
       };
     });
-  }, [nodes, system.edges, activeStep, compact, expanded, toggleExpanded]);
+  }, [nodes, system.edges, activeStep, compact, expanded, toggleExpanded, breakMode, down, eliminated, pickTitle]);
 
+  // In Break it mode a click/Enter takes the component down (or brings it back) instead.
   const openNode = (id) => {
-    if (onNodeSelect) onNodeSelect(id);
+    if (breakMode) onToggleDown(id);
+    else if (onNodeSelect) onNodeSelect(id);
     else if (!expanded.has(id)) toggleExpanded(id);
   };
   const onNodeClick = (_, node) => openNode(node.id);
