@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useCatalog, useSystem } from './hooks/useSystems';
 import { useHashRoute } from './hooks/useHashRoute';
 import SystemSwitcher from './components/SystemSwitcher';
@@ -8,7 +8,8 @@ import MobileView from './components/MobileView';
 import { useIsMobile } from './hooks/useIsMobile';
 import { useShortcuts } from './hooks/useShortcuts';
 import ShortcutHelp from './components/ShortcutHelp';
-import { Keyboard } from 'lucide-react';
+import { Keyboard, Siren, Unplug } from 'lucide-react';
+import { useDrill } from './hooks/useDrill';
 
 function Message({ children }) {
   return <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-400">{children}</div>;
@@ -24,7 +25,55 @@ export default function App() {
   const entry = available.find((s) => s.id === route) ?? available[0];
   const system = useSystem(entry?.file);
 
-  useEffect(() => setActiveStep(null), [entry?.id]);
+  // Break it mode: which components are taken down. Outages belong to one system.
+  const [breakMode, setBreakMode] = useState(false);
+  const [down, setDown] = useState(() => new Set());
+  const toggleDown = (id) =>
+    setDown((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  const restoreAll = () => setDown(new Set());
+  const toggleBreakMode = () => {
+    setBreakMode((on) => !on);
+    setDrillMode(false);
+    restoreAll();
+  };
+
+  // Incident drills: a fresh drill whenever drill mode is on and the system changes.
+  const [drillMode, setDrillMode] = useState(false);
+  const drills = useDrill(system.data);
+  const toggleDrillMode = () => {
+    setDrillMode((on) => !on);
+    setBreakMode(false);
+    restoreAll();
+  };
+  useEffect(() => {
+    if (drillMode && system.data) drills.start();
+    else drills.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restart only on mode/system change
+  }, [drillMode, system.data?.id]);
+
+  const current = drills.drill;
+  const drillProps = current && {
+    drill: { ...drills, totalSystems: available.length, stop: () => setDrillMode(false) },
+  };
+  // While guessing, clicks are guesses and nothing is shown as down; afterwards the culprit is.
+  const guessing = current != null && !current.outcome;
+  const revealed = useMemo(() => (current?.outcome ? new Set([current.culprit]) : new Set()), [current?.outcome, current?.culprit]);
+  const eliminated = useMemo(
+    () => new Set(current?.guesses.filter((g) => !g.correct).map((g) => g.id) ?? []),
+    [current?.guesses],
+  );
+  const modeProps = current
+    ? { breakMode: guessing, down: revealed, onToggleDown: drills.guess, eliminated, pickTitle: 'Is this the one? Click to guess', ...drillProps }
+    : { breakMode, down, onToggleDown: toggleDown, onRestore: restoreAll };
+
+  useEffect(() => {
+    setActiveStep(null);
+    setDown(new Set());
+  }, [entry?.id]);
 
   const [helpOpen, setHelpOpen] = useState(false);
   const steps = system.data?.walkthrough.map((w) => w.step) ?? [];
@@ -62,6 +111,10 @@ export default function App() {
           ']': () => moveSystem(1),
           '[': () => moveSystem(-1),
           '?': () => setHelpOpen(true),
+          b: toggleBreakMode,
+          r: () => (breakMode ? restoreAll() : false),
+          d: toggleDrillMode,
+          n: () => (current?.outcome ? drills.start() : false),
         },
   );
 
@@ -72,6 +125,30 @@ export default function App() {
           How Systems Work
         </h1>
         <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleDrillMode}
+            aria-pressed={drillMode}
+            title="Incident drill: find what's down (D)"
+            className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ${
+              drillMode ? 'bg-orange-500/20 text-orange-200 ring-orange-500/50' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
+            }`}
+          >
+            <Siren size={13} />
+            <span className="hidden sm:inline">Drill</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleBreakMode}
+            aria-pressed={breakMode}
+            title="Break it: take components down (B)"
+            className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ${
+              breakMode ? 'bg-red-500/20 text-red-200 ring-red-500/50' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
+            }`}
+          >
+            <Unplug size={13} />
+            <span className="hidden sm:inline">Break it</span>
+          </button>
           <button
             type="button"
             onClick={() => setHelpOpen(true)}
@@ -92,13 +169,13 @@ export default function App() {
       ) : !system.data || system.loading ? (
         <Message>Loading…</Message>
       ) : isMobile ? (
-        <MobileView key={system.data.id} system={system.data} activeStep={activeStep} onStepChange={setActiveStep} />
+        <MobileView key={system.data.id} system={system.data} activeStep={activeStep} onStepChange={setActiveStep} {...modeProps} />
       ) : (
         <main className="flex min-h-0 flex-1">
           <div className="min-h-0 flex-1">
-            <SystemCanvas key={system.data.id} system={system.data} activeStep={activeStep} />
+            <SystemCanvas key={system.data.id} system={system.data} activeStep={activeStep} {...modeProps} />
           </div>
-          <Sidebar system={system.data} activeStep={activeStep} onStepChange={setActiveStep} />
+          <Sidebar system={system.data} activeStep={activeStep} onStepChange={setActiveStep} {...modeProps} />
         </main>
       )}
       {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}

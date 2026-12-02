@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { X, ArrowRight, ArrowLeft, ChevronDown } from 'lucide-react';
 import SystemCanvas from './SystemCanvas';
 import { Legend } from './Sidebar';
 import { NodeHeader, NodeDetailsFull } from './NodeDetails';
+import BreakPanel from './BreakPanel';
+import DrillPanel from './DrillPanel';
+import { MAX_GUESSES } from '../lib/drills';
+import { computeImpact, STATUS } from '../lib/breakage';
 
 // Incoming and outgoing edges for one node, with the peer node's label.
 function connectionsFor(system, nodeId) {
@@ -64,18 +68,59 @@ function NodeSheet({ system, nodeId, onClose }) {
   );
 }
 
-function StepBar({ system, activeStep, onStepChange }) {
+// Phone version of the drill status: one line above the step chips, full details under Components.
+function DrillLine({ system, drill: { drill, start } }) {
+  const last = drill.guesses.at(-1);
+  if (drill.outcome) {
+    const culprit = system.nodes.find((n) => n.id === drill.culprit).data.label;
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <p className={drill.outcome === 'solved' ? 'text-emerald-300' : 'text-red-300'}>
+          {drill.outcome === 'solved' ? `Found it: ${culprit}.` : `It was ${culprit}.`} Details under Components.
+        </p>
+        <button type="button" onClick={start} className="shrink-0 rounded-full bg-orange-500 px-3 py-1 font-semibold text-slate-950">
+          Next
+        </button>
+      </div>
+    );
+  }
+  return (
+    <p className="text-orange-200">
+      {last && !last.correct
+        ? last.feedback
+        : 'Pager: the coloured steps are failing. Tap the component you think is down.'}{' '}
+      <span className="text-slate-500">({MAX_GUESSES - drill.guesses.length} left)</span>
+    </p>
+  );
+}
+
+function StepBar({ system, activeStep, onStepChange, breakMode, down, stepStatus, drill }) {
   const step = system.walkthrough.find((w) => w.step === activeStep);
-  const chip = (active) =>
-    `shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ${active ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`;
+  const chip = (active, status) =>
+    `shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ${
+      active ? 'bg-sky-500 text-slate-950 ring-2 ring-white/60' : status ? STATUS[status].chip : 'bg-slate-800 text-slate-300'
+    }`;
 
   return (
     <div className="border-t border-slate-800 bg-slate-950 pb-[env(safe-area-inset-bottom)]">
       <div className="px-4 pt-3 text-xs leading-relaxed">
-        {step ? (
+        {drill?.drill && !step ? (
+          <DrillLine system={system} drill={drill} />
+        ) : breakMode && !step ? (
+          <p className="text-red-300">
+            {down.size === 0
+              ? 'Break it: tap a component to take it down.'
+              : `${down.size} down. Coloured steps fail, degrade or lag. Details under Components.`}
+          </p>
+        ) : step ? (
           <>
             <div className="font-semibold text-slate-100">
               {step.step}. {step.title}
+              {stepStatus.get(step.step) && (
+                <span className="ml-1.5" style={{ color: STATUS[stepStatus.get(step.step)].color }}>
+                  ({STATUS[stepStatus.get(step.step)].label})
+                </span>
+              )}
             </div>
             <p className="mt-0.5 text-slate-400">{step.text}</p>
           </>
@@ -91,7 +136,7 @@ function StepBar({ system, activeStep, onStepChange }) {
           <button
             key={w.step}
             type="button"
-            className={chip(activeStep === w.step)}
+            className={chip(activeStep === w.step, stepStatus.get(w.step))}
             onClick={() => onStepChange(activeStep === w.step ? null : w.step)}
             aria-label={`Step ${w.step}: ${w.title}`}
           >
@@ -103,13 +148,17 @@ function StepBar({ system, activeStep, onStepChange }) {
   );
 }
 
-function ComponentList({ system }) {
+function ComponentList({ system, breakMode, down, stepStatus, onToggleDown, onRestore, drill }) {
   return (
     <div className="h-full space-y-3 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <section>
         <h2 className="text-base font-semibold text-slate-100">{system.title}</h2>
         <p className="mt-1 text-sm leading-relaxed text-slate-400">{system.summary}</p>
       </section>
+      {drill?.drill && (
+        <DrillPanel system={system} drill={drill.drill} stats={drill.stats} totalSystems={drill.totalSystems} onNext={drill.start} onStop={drill.stop} />
+      )}
+      {breakMode && !drill?.drill && <BreakPanel system={system} down={down} stepStatus={stepStatus} onToggleDown={onToggleDown} onRestore={onRestore} />}
       {system.nodes.map((n) => (
         <details key={n.id} className="group rounded-xl border border-slate-800 bg-slate-900">
           <summary className="flex cursor-pointer list-none items-start gap-2 p-3 [&::-webkit-details-marker]:hidden">
@@ -129,7 +178,10 @@ function ComponentList({ system }) {
   );
 }
 
-export default function MobileView({ system, activeStep, onStepChange }) {
+export default function MobileView({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, eliminated, pickTitle }) {
+  const impact = useMemo(() => computeImpact(system, down), [system, down]);
+  const stepStatus = drill?.drill ? drill.drill.symptoms : impact.stepStatus;
+  const breakProps = { breakMode, down, stepStatus, onToggleDown, onRestore, drill };
   const [tab, setTab] = useState('diagram');
   const [selected, setSelected] = useState(null);
   const tabClass = (t) =>
@@ -149,13 +201,24 @@ export default function MobileView({ system, activeStep, onStepChange }) {
       {tab === 'diagram' ? (
         <>
           <div className="min-h-0 flex-1">
-            <SystemCanvas key={system.id} system={system} activeStep={activeStep} compact onNodeSelect={setSelected} />
+            <SystemCanvas
+              key={system.id}
+              system={system}
+              activeStep={activeStep}
+              compact
+              onNodeSelect={setSelected}
+              breakMode={breakMode}
+              down={down}
+              onToggleDown={onToggleDown}
+              eliminated={eliminated}
+              pickTitle={pickTitle}
+            />
           </div>
-          <StepBar system={system} activeStep={activeStep} onStepChange={onStepChange} />
+          <StepBar system={system} activeStep={activeStep} onStepChange={onStepChange} {...breakProps} />
         </>
       ) : (
         <div className="min-h-0 flex-1">
-          <ComponentList system={system} />
+          <ComponentList system={system} {...breakProps} />
         </div>
       )}
 

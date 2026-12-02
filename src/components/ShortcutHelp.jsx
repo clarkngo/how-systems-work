@@ -9,6 +9,10 @@ export const SHORTCUTS = [
   { keys: ['0', 'Esc'], label: 'Show all steps' },
   { keys: [']', '['], label: 'Next / previous system' },
   { keys: ['F'], label: 'Fit diagram to view' },
+  { keys: ['B'], label: 'Break it mode on / off' },
+  { keys: ['R'], label: 'Restore everything taken down' },
+  { keys: ['D'], label: 'Incident drill on / off' },
+  { keys: ['N'], label: 'Next drill (after one ends)' },
   { keys: ['?'], label: 'Show / hide this help' },
 ];
 

@@ -36,7 +36,7 @@ function FlowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
           d={d}
           pathLength={highlight ? 1 : undefined}
           fill="none"
-          style={{ stroke: style.stroke, strokeWidth: style.strokeWidth, opacity: style.opacity, strokeLinecap: 'round' }}
+          style={{ stroke: style.stroke, strokeWidth: style.strokeWidth, strokeDasharray: style.strokeDasharray, opacity: style.opacity, strokeLinecap: 'round' }}
         />
       </g>
 
