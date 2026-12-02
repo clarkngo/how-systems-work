@@ -113,11 +113,14 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
       activeStep == null
         ? null
         : new Set(system.edges.filter((e) => e.data.steps?.includes(activeStep)).flatMap((e) => [e.source, e.target]));
+    const order = [...expanded];
     return nodes.map((n) => {
       const open = !compact && expanded.has(n.id);
       return {
         ...n,
-        zIndex: open ? 10 : 0, // expanded cards float over their neighbours
+        // Expanded cards float over compact ones; among them the most recently opened is
+        // on top, and cards in the selected step sit above dimmed ones.
+        zIndex: open ? 10 + order.indexOf(n.id) + (involved && !involved.has(n.id) ? 0 : 100) : 0,
         data: {
           ...n.data,
           compact: !open,
@@ -137,6 +140,13 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
     if (breakMode) onToggleDown(id);
     else if (onNodeSelect) onNodeSelect(id);
     else if (!expanded.has(id)) toggleExpanded(id);
+    // Clicking a card that's already open brings it to the front.
+    else
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next.add(id);
+      });
   };
   const onNodeClick = (_, node) => openNode(node.id);
 

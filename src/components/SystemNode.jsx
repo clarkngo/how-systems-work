@@ -71,9 +71,10 @@ function FullNode({ data, selected }) {
   return (
     <div
       title={data.breakMode ? breakStyle(data, '').title : undefined}
-      className={`w-[300px] rounded-xl border-2 bg-slate-900/95 text-left shadow-xl backdrop-blur transition-opacity duration-200 ${
+      // Opaque and dimmed with brightness (not opacity) so overlapping cards never show through.
+      className={`w-[300px] cursor-default rounded-xl border-2 bg-slate-900 text-left shadow-xl transition-[filter] duration-200 ${
         breakStyle(data, LAYERS[data.layer].accent).border
-      } ${selected ? 'ring-2 ring-white/40' : ''} ${data.dimmed ? 'opacity-25' : 'opacity-100'}`}
+      } ${selected ? 'ring-2 ring-white/40' : ''} ${data.dimmed ? 'brightness-[.35]' : ''}`}
     >
       <Handles />
 
