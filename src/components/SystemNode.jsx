@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { ChevronDown, Minimize2, PowerOff } from 'lucide-react';
+import { Check, ChevronDown, Minimize2, PowerOff } from 'lucide-react';
 import { LAYERS, CRITICALITY } from '../lib/layers';
 import { NodeHeader, TechChips, IoList, Responsibilities, FailureModes } from './NodeDetails';
 
@@ -20,6 +20,9 @@ const Handles = () =>
 
 // Border and hint for Break it mode; falls back to the layer colour otherwise.
 function breakStyle(data, accent) {
+  if (data.learnState === 'frontier') return { border: 'border-dashed border-slate-500 opacity-60 hover:opacity-100', title: 'Not met yet. Click to learn it next' };
+  if (data.learnState === 'current') return { border: `${accent} ring-2 ring-emerald-400/70`, title: 'Learning this one' };
+  if (data.learnState === 'learned') return { border: accent, title: 'Learned. Click to review' };
   if (data.down) return { border: 'border-dashed border-red-500 bg-red-950/60', title: 'Down. Click to bring it back' };
   if (data.eliminated) return { border: 'border-slate-700 grayscale brightness-50 line-through', title: 'Ruled out' };
   if (data.breakMode) return { border: `${accent} cursor-crosshair`, title: data.pickTitle ?? 'Click to take it down' };
@@ -44,7 +47,7 @@ function CompactNode({ data, selected }) {
       title={look.title}
       className={`flex w-[150px] cursor-pointer items-center gap-1.5 rounded-lg border-2 bg-slate-900 p-2 shadow-lg transition-opacity duration-200 ${look.border} ${
         selected ? 'ring-2 ring-white/50' : ''
-      } ${data.dimmed ? 'opacity-25' : 'opacity-100'}`}
+      } ${data.dimmed ? 'opacity-25' : data.learnState === 'frontier' ? '' : 'opacity-100'}`}
     >
       <Handles />
       <div className={`shrink-0 rounded p-1 ${layer.chip}`}>
@@ -53,7 +56,9 @@ function CompactNode({ data, selected }) {
       <div className={`min-w-0 flex-1 text-[11px] leading-tight font-semibold ${data.down ? 'text-red-200' : 'text-slate-100'}`}>
         {data.label}
       </div>
-      {data.down ? (
+      {data.learnState === 'learned' ? (
+        <Check size={12} className="shrink-0 text-emerald-400" aria-label="Learned" />
+      ) : data.down ? (
         <PowerOff size={12} className="shrink-0 text-red-400" aria-label="Down" />
       ) : (
         <span
@@ -70,7 +75,7 @@ function FullNode({ data, selected }) {
 
   return (
     <div
-      title={data.breakMode ? breakStyle(data, '').title : undefined}
+      title={data.breakMode || data.learnState ? breakStyle(data, '').title : undefined}
       // Opaque and dimmed with brightness (not opacity) so overlapping cards never show through.
       className={`w-[300px] cursor-default rounded-xl border-2 bg-slate-900 text-left shadow-xl transition-[filter] duration-200 ${
         breakStyle(data, LAYERS[data.layer].accent).border

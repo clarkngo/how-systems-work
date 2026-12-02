@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "vite",
     "validate": "node scripts/validate-systems.mjs",
-    "build": "npm run validate && vite build",
-    "preview": "vite preview"
+    "build": "npm run validate && npm run search-index && vite build",
+    "preview": "vite preview",
+    "search-index": "node scripts/build-search-index.mjs",
+    "predev": "npm run search-index"
   },
   "dependencies": {
     "@xyflow/react": "^12.12.0",

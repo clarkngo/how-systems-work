@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 
 // Shown in the help dialog; the handlers themselves live in App and SystemCanvas.
 export const SHORTCUTS = [
+  { keys: ['⌘K', '/'], label: 'Search every system' },
   { keys: ['→', 'J'], label: 'Next walkthrough step' },
   { keys: ['←', 'K'], label: 'Previous step' },
   { keys: ['1–9'], label: 'Jump to step' },
@@ -10,6 +11,7 @@ export const SHORTCUTS = [
   { keys: ['Space', 'P'], label: 'Play / pause the walkthrough' },
   { keys: [']', '['], label: 'Next / previous system' },
   { keys: ['F'], label: 'Fit diagram to view' },
+  { keys: ['L'], label: 'Learn mode on / off' },
   { keys: ['B'], label: 'Break it mode on / off' },
   { keys: ['R'], label: 'Restore everything taken down' },
   { keys: ['D'], label: 'Incident drill on / off' },

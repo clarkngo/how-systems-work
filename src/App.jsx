@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useCatalog, useSystem } from './hooks/useSystems';
+import { useCatalog, useSearchIndex, useSystem } from './hooks/useSystems';
+import SearchPalette from './components/SearchPalette';
 import { useHashRoute, replaceHash } from './hooks/useHashRoute';
 import SystemSwitcher from './components/SystemSwitcher';
 import SystemCanvas from './components/SystemCanvas';
@@ -8,7 +9,8 @@ import MobileView from './components/MobileView';
 import { useIsMobile } from './hooks/useIsMobile';
 import { useShortcuts } from './hooks/useShortcuts';
 import ShortcutHelp from './components/ShortcutHelp';
-import { Check, Keyboard, Link2, Siren, Unplug } from 'lucide-react';
+import { Check, GraduationCap, Keyboard, Link2, Search, Siren, Unplug } from 'lucide-react';
+import { useLearn } from './hooks/useLearn';
 import { useDrill } from './hooks/useDrill';
 import { useAutoplay } from './hooks/useAutoplay';
 
@@ -44,6 +46,7 @@ export default function App() {
   const toggleBreakMode = () => {
     setBreakMode((on) => !on);
     setDrillMode(false);
+    setLearnMode(false);
     restoreAll();
   };
 
@@ -53,6 +56,7 @@ export default function App() {
   const toggleDrillMode = () => {
     setDrillMode((on) => !on);
     setBreakMode(false);
+    setLearnMode(false);
     restoreAll();
   };
   useEffect(() => {
@@ -82,6 +86,30 @@ export default function App() {
     if (step == null) autoplay.stop();
     setActiveStep(step);
   };
+
+  // Learn mode: one component at a time, outward from the entry point. The component
+  // being studied is the focused one, so a link reopens the same lesson.
+  const [learnMode, setLearnMode] = useState(false);
+  const learning = useLearn(system.data, learnMode && loaded, focusNode, setFocusNode);
+  const toggleLearnMode = () => {
+    setLearnMode((on) => !on);
+    setBreakMode(false);
+    setDrillMode(false);
+    restoreAll();
+    changeStep(null);
+  };
+  const learnProps = learnMode
+    ? {
+        learn: {
+          ...learning,
+          stop: () => setLearnMode(false),
+          drill: () => {
+            setLearnMode(false);
+            setDrillMode(true);
+          },
+        },
+      }
+    : {};
 
   // A link (on load, pasted, or back/forward) decides the step and component;
   // switching systems clears them because the new hash has neither.
@@ -118,6 +146,27 @@ export default function App() {
   }, [entry?.id]);
 
   const [helpOpen, setHelpOpen] = useState(false);
+
+  // Search: the index downloads the first time it's opened, then stays cached.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchUsed, setSearchUsed] = useState(false);
+  const searchIndex = useSearchIndex(searchUsed);
+  const openSearch = () => {
+    setSearchUsed(true);
+    setSearchOpen(true);
+  };
+  // ⌘K / Ctrl+K works everywhere, even while typing in the search box itself.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchUsed(true);
+        setSearchOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const steps = system.data?.walkthrough.map((w) => w.step) ?? [];
 
   // Walk the step list with null ("All") before the first step.
@@ -140,8 +189,21 @@ export default function App() {
   const otherDialogOpen = () => document.querySelector('[role="dialog"]:not([aria-label="Keyboard shortcuts"])');
 
   useShortcuts(
-    helpOpen
+    // The search box handles its own keys.
+    searchOpen
+      ? {}
+      : helpOpen
       ? { Escape: () => setHelpOpen(false), '?': () => setHelpOpen(false) }
+      : learnMode
+      ? {
+          ']': () => moveSystem(1),
+          '[': () => moveSystem(-1),
+          '?': () => setHelpOpen(true),
+          '/': openSearch,
+          l: toggleLearnMode,
+          b: toggleBreakMode,
+          d: toggleDrillMode,
+        }
       : {
           ArrowRight: () => moveStep(1),
           j: () => moveStep(1),
@@ -156,9 +218,11 @@ export default function App() {
           ']': () => moveSystem(1),
           '[': () => moveSystem(-1),
           '?': () => setHelpOpen(true),
+          '/': openSearch,
           b: toggleBreakMode,
           r: () => (breakMode ? restoreAll() : false),
           d: toggleDrillMode,
+          l: toggleLearnMode,
           n: () => (current?.outcome ? drills.start() : false),
         },
   );
@@ -170,6 +234,29 @@ export default function App() {
           How Systems Work
         </h1>
         <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={openSearch}
+            aria-label="Search all systems"
+            title="Search all systems (⌘K or /)"
+            className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-slate-400 ring-1 ring-slate-700 hover:text-slate-200"
+          >
+            <Search size={13} />
+            <span className="hidden lg:inline">Search</span>
+            <kbd className="hidden font-mono text-[10px] text-slate-500 lg:inline">⌘K</kbd>
+          </button>
+          <button
+            type="button"
+            onClick={toggleLearnMode}
+            aria-pressed={learnMode}
+            title="Learn one component at a time (L)"
+            className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ${
+              learnMode ? 'bg-emerald-500/20 text-emerald-200 ring-emerald-500/50' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
+            }`}
+          >
+            <GraduationCap size={13} />
+            <span className="hidden sm:inline">Learn</span>
+          </button>
           <button
             type="button"
             onClick={toggleDrillMode}
@@ -223,16 +310,19 @@ export default function App() {
       ) : !system.data || system.loading ? (
         <Message>Loading…</Message>
       ) : isMobile ? (
-        <MobileView key={system.data.id} system={system.data} activeStep={activeStep} onStepChange={changeStep} autoplay={autoplay} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} />
+        <MobileView key={system.data.id} system={system.data} activeStep={activeStep} onStepChange={changeStep} autoplay={autoplay} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} {...learnProps} />
       ) : (
         <main className="flex min-h-0 flex-1">
           <div className="min-h-0 flex-1">
-            <SystemCanvas key={system.data.id} system={system.data} activeStep={activeStep} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} />
+            <SystemCanvas key={system.data.id} system={system.data} activeStep={activeStep} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} {...learnProps} />
           </div>
-          <Sidebar system={system.data} activeStep={activeStep} onStepChange={changeStep} autoplay={autoplay} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} />
+          <Sidebar system={system.data} activeStep={activeStep} onStepChange={changeStep} autoplay={autoplay} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} {...learnProps} />
         </main>
       )}
       {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
+      {searchOpen && (
+        <SearchPalette index={searchIndex.data} loading={searchIndex.loading} onClose={() => setSearchOpen(false)} />
+      )}
     </div>
   );
 }

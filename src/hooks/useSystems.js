@@ -35,3 +35,6 @@ function useJson(path) {
 
 export const useCatalog = () => useJson('index.json');
 export const useSystem = (file) => useJson(file);
+// Small build-time index of every system's names, technologies and steps (see scripts/build-search-index.mjs).
+// Pass enabled=false to skip the download until search is first opened.
+export const useSearchIndex = (enabled) => useJson(enabled ? 'search-index.json' : null);

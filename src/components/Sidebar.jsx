@@ -3,6 +3,7 @@ import { LAYERS } from '../lib/layers';
 import { computeImpact } from '../lib/breakage';
 import BreakPanel, { StatusBadge } from './BreakPanel';
 import DrillPanel from './DrillPanel';
+import LearnPanel from './LearnPanel';
 import { PlayControls, StepProgress } from './Autoplay';
 
 export function Legend({ flows }) {
@@ -28,7 +29,7 @@ export function Legend({ flows }) {
   );
 }
 
-export default function Sidebar({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, autoplay }) {
+export default function Sidebar({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, autoplay, learn }) {
   const impact = useMemo(() => computeImpact(system, down), [system, down]);
   // In a drill the steps show the symptoms, not what the learner has clicked.
   const stepStatus = drill?.drill ? drill.drill.symptoms : impact.stepStatus;
@@ -40,6 +41,8 @@ export default function Sidebar({ system, activeStep, onStepChange, breakMode, d
         <p className="mt-1 text-sm leading-relaxed text-slate-400">{system.summary}</p>
       </section>
 
+      {learn && <LearnPanel system={system} learn={learn} onStop={learn.stop} onDrill={learn.drill} />}
+
       {drill?.drill && (
         <DrillPanel system={system} drill={drill.drill} stats={drill.stats} totalSystems={drill.totalSystems} onNext={drill.start} onStop={drill.stop} />
       )}
@@ -48,7 +51,8 @@ export default function Sidebar({ system, activeStep, onStepChange, breakMode, d
         <BreakPanel system={system} down={down} stepStatus={stepStatus} onToggleDown={onToggleDown} onRestore={onRestore} />
       )}
 
-      <section>
+      {/* The walkthrough lights up components not met yet, so it waits until Learn ends. */}
+      {!learn && <section>
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Walkthrough</h3>
           <div className="flex items-center gap-2">
@@ -84,7 +88,7 @@ export default function Sidebar({ system, activeStep, onStepChange, breakMode, d
             );
           })}
         </ol>
-      </section>
+      </section>}
 
       <Legend flows={system.flows} />
     </aside>

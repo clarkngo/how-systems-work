@@ -8,6 +8,7 @@ import {
   MarkerType,
   useNodesState,
   useReactFlow,
+  useStore,
 } from '@xyflow/react';
 import { useShortcuts } from '../hooks/useShortcuts';
 import SystemNode from './SystemNode';
@@ -69,9 +70,41 @@ function FocusOnNode({ id }) {
   return null;
 }
 
+// Learn mode: keep what's been met, and what's next, in view as the map grows.
+function FitLearned({ ids }) {
+  const { fitView } = useReactFlow();
+  const key = ids.join(',');
+  // Also when the canvas resizes, e.g. the phone's Learn panel taking its height.
+  const size = useStore((s) => `${s.width}x${s.height}`);
+  useEffect(() => {
+    const t = setTimeout(() => fitView({ nodes: key.split(',').map((id) => ({ id })), duration: 500, maxZoom: 1.3, padding: 0.35 }), 80);
+    return () => clearTimeout(t);
+  }, [key, size, fitView]);
+  return null;
+}
+
 // breakMode: clicks pick components (Break it, or guessing in a drill) instead of opening them.
 // focusNode / onFocusNode: the component a link points at; desktop expands it, phones open its sheet.
-export default function SystemCanvas({ system, activeStep, compact = false, onNodeSelect, breakMode = false, down, onToggleDown, eliminated, pickTitle, focusNode, onFocusNode }) {
+// Learn mode: only learned components and the one being studied are shown; their
+// unmet neighbours appear as dashed cards to pick next, and everything else is hidden.
+function learnState(learn, id) {
+  if (id === learn.current) return 'current';
+  if (learn.learned.has(id)) return 'learned';
+  return learn.frontier.includes(id) ? 'frontier' : 'hidden';
+}
+
+function styleLearnEdge(edge, styled, learn) {
+  const ends = [learnState(learn, edge.source), learnState(learn, edge.target)];
+  if (ends.includes('hidden')) return { ...styled, hidden: true };
+  if (ends.includes('frontier')) {
+    // A hint of where the next component is, with nothing to read yet.
+    return { ...styled, animated: false, label: undefined, style: { ...styled.style, strokeWidth: 1, opacity: 0.35, strokeDasharray: '3 5' } };
+  }
+  // Between known components the payload is the lesson, except while it's the quiz answer.
+  return { ...styled, animated: true, label: learn.quiz ? undefined : edge.data.payload };
+}
+
+export default function SystemCanvas({ system, activeStep, compact = false, onNodeSelect, breakMode = false, down, onToggleDown, eliminated, pickTitle, focusNode, onFocusNode, learn }) {
   const layout = useMemo(() => (compact ? toMobileLayout(system) : toDesktopLayout(system)), [system, compact]);
 
   // Desktop: every node starts as a compact card; clicked ones expand to the full card.
@@ -92,11 +125,13 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
   );
 
   // A link opened (or changed) while this canvas is up expands that card.
+  // (Learn mode opens only the component being studied, so it leaves this set alone.)
+  const learnOn = learn != null;
   useEffect(() => {
-    if (!compact && focusNode && system.nodes.some((n) => n.id === focusNode)) {
+    if (!learnOn && !compact && focusNode && system.nodes.some((n) => n.id === focusNode)) {
       setExpanded((prev) => (prev.has(focusNode) ? prev : new Set(prev).add(focusNode)));
     }
-  }, [compact, focusNode, system.nodes]);
+  }, [compact, focusNode, system.nodes, learnOn]);
 
   // Local state so users can drag nodes; the parent remounts this per system/layout via `key`.
   const [nodes, , onNodesChange] = useNodesState(layout.nodes);
@@ -104,8 +139,12 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
   const { edgeStatus } = useMemo(() => computeImpact(system, down), [system, down]);
 
   const edges = useMemo(
-    () => layout.edges.map((e) => styleEdge(e, system.flows, activeStep, edgeStatus.get(e.id))),
-    [layout, system.flows, activeStep, edgeStatus],
+    () =>
+      layout.edges.map((e) => {
+        const styled = styleEdge(e, system.flows, learn ? null : activeStep, edgeStatus.get(e.id));
+        return learn ? styleLearnEdge(e, styled, learn) : styled;
+      }),
+    [layout, system.flows, activeStep, edgeStatus, learn],
   );
 
   const displayNodes = useMemo(() => {
@@ -114,6 +153,17 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
         ? null
         : new Set(system.edges.filter((e) => e.data.steps?.includes(activeStep)).flatMap((e) => [e.source, e.target]));
     const order = [...expanded];
+    if (learn) {
+      return nodes.map((n) => {
+        const state = learnState(learn, n.id);
+        // Cards stay compact (the Learn panel has the details), so the map stays readable as it grows.
+        return {
+          ...n,
+          hidden: state === 'hidden',
+          data: { ...n.data, compact: true, learnState: state },
+        };
+      });
+    }
     return nodes.map((n) => {
       const open = !compact && expanded.has(n.id);
       return {
@@ -133,11 +183,12 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
         },
       };
     });
-  }, [nodes, system.edges, activeStep, compact, expanded, toggleExpanded, breakMode, down, eliminated, pickTitle]);
+  }, [nodes, system.edges, activeStep, compact, expanded, toggleExpanded, breakMode, down, eliminated, pickTitle, learn]);
 
   // In Break it mode a click/Enter takes the component down (or brings it back) instead.
   const openNode = (id) => {
-    if (breakMode) onToggleDown(id);
+    if (learn) learn.visit(id);
+    else if (breakMode) onToggleDown(id);
     else if (onNodeSelect) onNodeSelect(id);
     else if (!expanded.has(id)) toggleExpanded(id);
     // Clicking a card that's already open brings it to the front.
@@ -180,7 +231,7 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
       proOptions={{ hideAttribution: true }}
     >
       <FitViewShortcut padding={compact ? 0.14 : 0.15} />
-      <FocusOnNode id={focusNode} />
+      {learn ? <FitLearned ids={[...learn.visible, ...learn.frontier]} /> : <FocusOnNode id={focusNode} />}
       <Background gap={24} color="#1e293b" />
       <Controls showInteractive={false} showZoom={!compact} />
       {!compact && (
