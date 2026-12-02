@@ -6,6 +6,7 @@ import { NodeHeader, NodeDetailsFull } from './NodeDetails';
 import BreakPanel from './BreakPanel';
 import { PlayControls, StepProgress } from './Autoplay';
 import DrillPanel from './DrillPanel';
+import LearnPanel from './LearnPanel';
 import { MAX_GUESSES } from '../lib/drills';
 import { computeImpact, STATUS } from '../lib/breakage';
 
@@ -181,7 +182,7 @@ function ComponentList({ system, breakMode, down, stepStatus, onToggleDown, onRe
   );
 }
 
-export default function MobileView({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, eliminated, pickTitle, autoplay, focusNode, onFocusNode }) {
+export default function MobileView({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, eliminated, pickTitle, autoplay, focusNode, onFocusNode, learn }) {
   const impact = useMemo(() => computeImpact(system, down), [system, down]);
   const stepStatus = drill?.drill ? drill.drill.symptoms : impact.stepStatus;
   const breakProps = { breakMode, down, stepStatus, onToggleDown, onRestore, drill, autoplay };
@@ -218,9 +219,17 @@ export default function MobileView({ system, activeStep, onStepChange, breakMode
               onToggleDown={onToggleDown}
               eliminated={eliminated}
               pickTitle={pickTitle}
+              learn={learn}
             />
           </div>
-          <StepBar system={system} activeStep={activeStep} onStepChange={onStepChange} {...breakProps} />
+          {learn ? (
+            // Learn replaces the step bar: the walkthrough would light up components not met yet.
+            <div className="max-h-[50dvh] overflow-y-auto overscroll-contain border-t border-slate-800 bg-slate-950 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <LearnPanel system={system} learn={learn} onStop={learn.stop} onDrill={learn.drill} compact />
+            </div>
+          ) : (
+            <StepBar system={system} activeStep={activeStep} onStepChange={onStepChange} {...breakProps} />
+          )}
         </>
       ) : (
         <div className="min-h-0 flex-1">
@@ -228,7 +237,7 @@ export default function MobileView({ system, activeStep, onStepChange, breakMode
         </div>
       )}
 
-      {selected && <NodeSheet system={system} nodeId={selected} onClose={() => setSelected(null)} />}
+      {selected && !learn && <NodeSheet system={system} nodeId={selected} onClose={() => setSelected(null)} />}
     </main>
   );
 }

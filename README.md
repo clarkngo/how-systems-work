@@ -14,7 +14,7 @@ npm run build      # validates public/systems/*.json, then builds dist/
 2. In `public/systems/index.json`, set `"file": "<id>.json"` on its entry, or add a new entry with `id`, `title`, `category`, and `description`. Entries with `"file": null` show as "coming soon", grouped by category.
 3. Run `npm run validate`. The build fails on dangling edges, unknown layers, or missing fields.
 
-It is then reachable at `#/<id>` and appears in the switcher.
+It is then reachable at `#/<id>`, appears in the switcher, and is searchable (⌘K). Search reads `public/systems/search-index.json`, which `npm run dev` and `npm run build` regenerate from the system files, so it is not committed.
 
 ### Links
 
