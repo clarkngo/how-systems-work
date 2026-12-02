@@ -5,6 +5,19 @@ body {
   background: #020617;
 }
 
+/* React Flow shows an open hand over the whole canvas; keep the normal arrow and
+   only show the hand while actually panning or dragging a card. */
+.react-flow__pane,
+.react-flow__pane.draggable,
+.react-flow__node.draggable {
+  cursor: default;
+}
+.react-flow__pane.dragging,
+.react-flow__node.dragging,
+.react-flow__node.dragging * {
+  cursor: grabbing !important;
+}
+
 /* Edge labels and the controls panel follow the dark canvas */
 .react-flow__controls-button {
   background: #0f172a;
