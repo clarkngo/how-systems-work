@@ -7,6 +7,7 @@ export const SHORTCUTS = [
   { keys: ['←', 'K'], label: 'Previous step' },
   { keys: ['1–9'], label: 'Jump to step' },
   { keys: ['0', 'Esc'], label: 'Show all steps' },
+  { keys: ['Space', 'P'], label: 'Play / pause the walkthrough' },
   { keys: [']', '['], label: 'Next / previous system' },
   { keys: ['F'], label: 'Fit diagram to view' },
   { keys: ['B'], label: 'Break it mode on / off' },

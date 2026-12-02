@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useCatalog, useSystem } from './hooks/useSystems';
-import { useHashRoute } from './hooks/useHashRoute';
+import { useHashRoute, replaceHash } from './hooks/useHashRoute';
 import SystemSwitcher from './components/SystemSwitcher';
 import SystemCanvas from './components/SystemCanvas';
 import Sidebar from './components/Sidebar';
@@ -8,8 +8,9 @@ import MobileView from './components/MobileView';
 import { useIsMobile } from './hooks/useIsMobile';
 import { useShortcuts } from './hooks/useShortcuts';
 import ShortcutHelp from './components/ShortcutHelp';
-import { Keyboard, Siren, Unplug } from 'lucide-react';
+import { Check, Keyboard, Link2, Siren, Unplug } from 'lucide-react';
 import { useDrill } from './hooks/useDrill';
+import { useAutoplay } from './hooks/useAutoplay';
 
 function Message({ children }) {
   return <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-400">{children}</div>;
@@ -22,8 +23,13 @@ export default function App() {
   const isMobile = useIsMobile();
 
   const available = catalog.data?.systems.filter((s) => s.file) ?? [];
-  const entry = available.find((s) => s.id === route) ?? available[0];
+  const entry = available.find((s) => s.id === route.id) ?? available[0];
   const system = useSystem(entry?.file);
+  // The system data on screen belongs to the current entry (not still the previous one loading out).
+  const loaded = system.data && !system.loading && system.data.id === entry?.id;
+
+  // The component opened from a link or by the user: expanded on desktop, in the sheet on phones.
+  const [focusNode, setFocusNode] = useState(null);
 
   // Break it mode: which components are taken down. Outages belong to one system.
   const [breakMode, setBreakMode] = useState(false);
@@ -70,9 +76,45 @@ export default function App() {
     ? { breakMode: guessing, down: revealed, onToggleDown: drills.guess, eliminated, pickTitle: 'Is this the one? Click to guess', ...drillProps }
     : { breakMode, down, onToggleDown: toggleDown, onRestore: restoreAll };
 
+  const autoplay = useAutoplay(system.data?.walkthrough, activeStep, setActiveStep);
+  // Picking "All" (or Esc / 0) ends playback; picking a step keeps playing from there.
+  const changeStep = (step) => {
+    if (step == null) autoplay.stop();
+    setActiveStep(step);
+  };
+
+  // A link (on load, pasted, or back/forward) decides the step and component;
+  // switching systems clears them because the new hash has neither.
   useEffect(() => {
-    setActiveStep(null);
+    if (!entry) return;
+    const own = route.id === entry.id;
+    setActiveStep(own ? route.step : null);
+    setFocusNode(own ? route.node : null);
+  }, [entry?.id, route]);
+
+  // Drop a step or component the link named but this system doesn't have.
+  useEffect(() => {
+    if (!loaded) return;
+    if (activeStep != null && !system.data.walkthrough.some((w) => w.step === activeStep)) setActiveStep(null);
+    if (focusNode && !system.data.nodes.some((n) => n.id === focusNode)) setFocusNode(null);
+  }, [loaded, system.data, activeStep, focusNode]);
+
+  // Keep the address bar a shareable link to what's on screen.
+  useEffect(() => {
+    if (loaded) replaceHash({ id: entry.id, step: activeStep, node: focusNode });
+  }, [loaded, entry?.id, activeStep, focusNode]);
+
+  const [copied, setCopied] = useState(false);
+  const copyLink = async () => {
+    await navigator.clipboard?.writeText(window.location.href);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  useEffect(() => {
     setDown(new Set());
+    autoplay.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when the system changes
   }, [entry?.id]);
 
   const [helpOpen, setHelpOpen] = useState(false);
@@ -82,7 +124,7 @@ export default function App() {
   const moveStep = (delta) => {
     const order = [null, ...steps];
     const i = order.indexOf(activeStep);
-    setActiveStep(order[Math.min(Math.max(i + delta, 0), order.length - 1)]);
+    changeStep(order[Math.min(Math.max(i + delta, 0), order.length - 1)]);
   };
   const moveSystem = (delta) => {
     if (!entry || available.length < 2) return;
@@ -106,8 +148,11 @@ export default function App() {
           ArrowLeft: () => moveStep(-1),
           k: () => moveStep(-1),
           ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), jumpTo])),
-          0: () => setActiveStep(null),
-          Escape: () => (otherDialogOpen() ? false : setActiveStep(null)),
+          0: () => changeStep(null),
+          Escape: () => (otherDialogOpen() ? false : changeStep(null)),
+          // Space on a focused button or card should still press or open it.
+          ' ': (e) => (e.target.closest?.('button, a, summary, .react-flow__node') ? false : autoplay.toggle()),
+          p: autoplay.toggle,
           ']': () => moveSystem(1),
           '[': () => moveSystem(-1),
           '?': () => setHelpOpen(true),
@@ -151,6 +196,15 @@ export default function App() {
           </button>
           <button
             type="button"
+            onClick={copyLink}
+            aria-label={copied ? 'Link copied' : 'Copy link to this view'}
+            title="Copy link to this system, step and component"
+            className="hidden shrink-0 rounded-md p-1.5 text-slate-400 ring-1 ring-slate-700 hover:text-slate-200 sm:block"
+          >
+            {copied ? <Check size={14} className="text-emerald-400" /> : <Link2 size={14} />}
+          </button>
+          <button
+            type="button"
             onClick={() => setHelpOpen(true)}
             aria-label="Keyboard shortcuts"
             title="Keyboard shortcuts (?)"
@@ -169,13 +223,13 @@ export default function App() {
       ) : !system.data || system.loading ? (
         <Message>Loading…</Message>
       ) : isMobile ? (
-        <MobileView key={system.data.id} system={system.data} activeStep={activeStep} onStepChange={setActiveStep} {...modeProps} />
+        <MobileView key={system.data.id} system={system.data} activeStep={activeStep} onStepChange={changeStep} autoplay={autoplay} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} />
       ) : (
         <main className="flex min-h-0 flex-1">
           <div className="min-h-0 flex-1">
-            <SystemCanvas key={system.data.id} system={system.data} activeStep={activeStep} {...modeProps} />
+            <SystemCanvas key={system.data.id} system={system.data} activeStep={activeStep} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} />
           </div>
-          <Sidebar system={system.data} activeStep={activeStep} onStepChange={setActiveStep} {...modeProps} />
+          <Sidebar system={system.data} activeStep={activeStep} onStepChange={changeStep} autoplay={autoplay} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} />
         </main>
       )}
       {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}

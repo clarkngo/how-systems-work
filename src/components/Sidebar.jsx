@@ -3,6 +3,7 @@ import { LAYERS } from '../lib/layers';
 import { computeImpact } from '../lib/breakage';
 import BreakPanel, { StatusBadge } from './BreakPanel';
 import DrillPanel from './DrillPanel';
+import { PlayControls, StepProgress } from './Autoplay';
 
 export function Legend({ flows }) {
   return (
@@ -27,7 +28,7 @@ export function Legend({ flows }) {
   );
 }
 
-export default function Sidebar({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill }) {
+export default function Sidebar({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, autoplay }) {
   const impact = useMemo(() => computeImpact(system, down), [system, down]);
   // In a drill the steps show the symptoms, not what the learner has clicked.
   const stepStatus = drill?.drill ? drill.drill.symptoms : impact.stepStatus;
@@ -50,11 +51,14 @@ export default function Sidebar({ system, activeStep, onStepChange, breakMode, d
       <section>
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Walkthrough</h3>
-          {activeStep != null && (
-            <button type="button" onClick={() => onStepChange(null)} className="text-xs text-sky-400 hover:text-sky-300">
-              Show all
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {activeStep != null && (
+              <button type="button" onClick={() => onStepChange(null)} className="text-xs text-sky-400 hover:text-sky-300">
+                Show all
+              </button>
+            )}
+            <PlayControls autoplay={autoplay} />
+          </div>
         </div>
         <ol className="space-y-1">
           {system.walkthrough.map((w) => {
@@ -74,6 +78,7 @@ export default function Sidebar({ system, activeStep, onStepChange, breakMode, d
                     <StatusBadge status={stepStatus.get(w.step)} />
                   </div>
                   {active && <p className="mt-1 pl-5 text-xs leading-relaxed text-slate-400">{w.text}</p>}
+                  {active && <StepProgress autoplay={autoplay} stepKey={w.step} className="mt-2 ml-5" />}
                 </button>
               </li>
             );

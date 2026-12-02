@@ -16,6 +16,19 @@ npm run build      # validates public/systems/*.json, then builds dist/
 
 It is then reachable at `#/<id>` and appears in the switcher.
 
+### Links
+
+The address bar always links to what's on screen, so any view can be shared:
+
+| Link | Opens |
+|---|---|
+| `#/<id>` | the system |
+| `#/<id>/step/3` | with walkthrough step 3 selected |
+| `#/<id>/node/<node-id>` | with that component opened (expanded on desktop, details sheet on phones) |
+| `#/<id>/step/3/node/<node-id>` | both |
+
+A step or component the system doesn't have is ignored.
+
 ## Data schema
 
 ```jsonc

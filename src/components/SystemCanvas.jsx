@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ReactFlow,
   Background,
@@ -58,21 +58,45 @@ function FitViewShortcut({ padding }) {
   return null;
 }
 
+// Pans to a linked component once the layout has been measured.
+function FocusOnNode({ id }) {
+  const { fitView, getNode } = useReactFlow();
+  useEffect(() => {
+    if (!id) return;
+    const t = setTimeout(() => getNode(id) && fitView({ nodes: [{ id }], duration: 500, maxZoom: 1.1, padding: 0.6 }), 120);
+    return () => clearTimeout(t);
+  }, [id, fitView, getNode]);
+  return null;
+}
+
 // breakMode: clicks pick components (Break it, or guessing in a drill) instead of opening them.
-export default function SystemCanvas({ system, activeStep, compact = false, onNodeSelect, breakMode = false, down, onToggleDown, eliminated, pickTitle }) {
+// focusNode / onFocusNode: the component a link points at; desktop expands it, phones open its sheet.
+export default function SystemCanvas({ system, activeStep, compact = false, onNodeSelect, breakMode = false, down, onToggleDown, eliminated, pickTitle, focusNode, onFocusNode }) {
   const layout = useMemo(() => (compact ? toMobileLayout(system) : toDesktopLayout(system)), [system, compact]);
 
   // Desktop: every node starts as a compact card; clicked ones expand to the full card.
-  const [expanded, setExpanded] = useState(() => new Set());
+  const [expanded, setExpanded] = useState(() => (focusNode && !compact ? new Set([focusNode]) : new Set()));
   const toggleExpanded = useCallback(
-    (id) =>
+    (id) => {
+      const opening = !expanded.has(id);
       setExpanded((prev) => {
         const next = new Set(prev);
-        next.has(id) ? next.delete(id) : next.add(id);
+        opening ? next.add(id) : next.delete(id);
         return next;
-      }),
-    [],
+      });
+      // The link follows the card most recently opened; closing it drops it from the link.
+      if (opening) onFocusNode?.(id);
+      else if (focusNode === id) onFocusNode?.(null);
+    },
+    [expanded, focusNode, onFocusNode],
   );
+
+  // A link opened (or changed) while this canvas is up expands that card.
+  useEffect(() => {
+    if (!compact && focusNode && system.nodes.some((n) => n.id === focusNode)) {
+      setExpanded((prev) => (prev.has(focusNode) ? prev : new Set(prev).add(focusNode)));
+    }
+  }, [compact, focusNode, system.nodes]);
 
   // Local state so users can drag nodes; the parent remounts this per system/layout via `key`.
   const [nodes, , onNodesChange] = useNodesState(layout.nodes);
@@ -146,6 +170,7 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
       proOptions={{ hideAttribution: true }}
     >
       <FitViewShortcut padding={compact ? 0.14 : 0.15} />
+      <FocusOnNode id={focusNode} />
       <Background gap={24} color="#1e293b" />
       <Controls showInteractive={false} showZoom={!compact} />
       {!compact && (
