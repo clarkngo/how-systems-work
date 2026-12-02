@@ -4,6 +4,7 @@ import SystemCanvas from './SystemCanvas';
 import { Legend } from './Sidebar';
 import { NodeHeader, NodeDetailsFull } from './NodeDetails';
 import BreakPanel from './BreakPanel';
+import { PlayControls, StepProgress } from './Autoplay';
 import DrillPanel from './DrillPanel';
 import { MAX_GUESSES } from '../lib/drills';
 import { computeImpact, STATUS } from '../lib/breakage';
@@ -94,7 +95,7 @@ function DrillLine({ system, drill: { drill, start } }) {
   );
 }
 
-function StepBar({ system, activeStep, onStepChange, breakMode, down, stepStatus, drill }) {
+function StepBar({ system, activeStep, onStepChange, breakMode, down, stepStatus, drill, autoplay }) {
   const step = system.walkthrough.find((w) => w.step === activeStep);
   const chip = (active, status) =>
     `shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ${
@@ -103,6 +104,7 @@ function StepBar({ system, activeStep, onStepChange, breakMode, down, stepStatus
 
   return (
     <div className="border-t border-slate-800 bg-slate-950 pb-[env(safe-area-inset-bottom)]">
+      <StepProgress autoplay={autoplay} stepKey={activeStep} className="rounded-none" />
       <div className="px-4 pt-3 text-xs leading-relaxed">
         {drill?.drill && !step ? (
           <DrillLine system={system} drill={drill} />
@@ -128,7 +130,8 @@ function StepBar({ system, activeStep, onStepChange, breakMode, down, stepStatus
           <p className="text-slate-500">Tap a step to trace it, or tap a component for details.</p>
         )}
       </div>
-      <div className="flex gap-1.5 overflow-x-auto px-4 py-3">
+      <div className="flex items-center gap-1.5 overflow-x-auto px-4 py-3">
+        <PlayControls autoplay={autoplay} compact />
         <button type="button" className={chip(activeStep == null)} onClick={() => onStepChange(null)}>
           All
         </button>
@@ -178,12 +181,14 @@ function ComponentList({ system, breakMode, down, stepStatus, onToggleDown, onRe
   );
 }
 
-export default function MobileView({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, eliminated, pickTitle }) {
+export default function MobileView({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, eliminated, pickTitle, autoplay, focusNode, onFocusNode }) {
   const impact = useMemo(() => computeImpact(system, down), [system, down]);
   const stepStatus = drill?.drill ? drill.drill.symptoms : impact.stepStatus;
-  const breakProps = { breakMode, down, stepStatus, onToggleDown, onRestore, drill };
+  const breakProps = { breakMode, down, stepStatus, onToggleDown, onRestore, drill, autoplay };
   const [tab, setTab] = useState('diagram');
-  const [selected, setSelected] = useState(null);
+  // The open sheet is the linked component, so it round-trips through the URL.
+  const selected = focusNode;
+  const setSelected = onFocusNode;
   const tabClass = (t) =>
     `flex-1 rounded-md py-1.5 text-sm font-medium ${tab === t ? 'bg-slate-700 text-slate-100' : 'text-slate-400'}`;
 
@@ -207,6 +212,7 @@ export default function MobileView({ system, activeStep, onStepChange, breakMode
               activeStep={activeStep}
               compact
               onNodeSelect={setSelected}
+              focusNode={focusNode}
               breakMode={breakMode}
               down={down}
               onToggleDown={onToggleDown}
