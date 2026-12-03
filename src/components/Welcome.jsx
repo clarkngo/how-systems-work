@@ -2,15 +2,7 @@ import { useMemo } from 'react';
 import { ArrowRight, CheckCircle2, GraduationCap, PlayCircle, Siren } from 'lucide-react';
 import { LAYERS } from '../lib/layers';
 import { loadProgress } from '../lib/learn';
-
-// The five kinds of parts, in everyday words, so a diagram reads as something familiar.
-const PARTS = {
-  client: { plain: 'What people see and tap', example: 'an app, a website, a dashboard' },
-  gateway: { plain: 'The front door', example: 'checks who you are, turns away too many requests, sends each one to the right place' },
-  processing: { plain: 'Does the work', example: 'decides, calculates, matches, transforms' },
-  storage: { plain: 'Remembers things', example: 'databases, caches, files' },
-  external: { plain: "Someone else's service", example: 'card payments, maps, email providers' },
-};
+import { PARTS } from '../lib/parts';
 
 // Systems newcomers already use every day, in the order to meet them.
 const STARTERS = [
@@ -97,20 +89,27 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
           <h3 className="text-lg font-semibold text-slate-100">Every system is built from five kinds of parts</h3>
           <p className="mt-1 text-sm text-slate-400">
             The colour of a card tells you which kind it is. Lines between cards are messages, labelled with what's sent.
+            Open one to see what it does, who it talks to, and real examples from every system.
           </p>
           <ul className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
             {Object.entries(LAYERS).map(([key, layer]) => {
               const Icon = layer.icon;
               return (
-                <li key={key} className={`rounded-xl border-2 bg-slate-900 p-3 ${layer.accent}`}>
-                  <div className="flex items-center gap-2">
-                    <span className={`rounded-lg p-1.5 ${layer.chip}`}>
-                      <Icon size={16} />
+                <li key={key}>
+                  <a href={`#/part/${key}`} className={`group block h-full rounded-xl border-2 bg-slate-900 p-3 hover:bg-slate-800/80 ${layer.accent}`}>
+                    <div className="flex items-center gap-2">
+                      <span className={`rounded-lg p-1.5 ${layer.chip}`}>
+                        <Icon size={16} />
+                      </span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{layer.label}</span>
+                    </div>
+                    <p className="mt-2 text-sm font-medium text-slate-100">{PARTS[key].plain}</p>
+                    <p className="mt-0.5 text-xs leading-snug text-slate-400">{PARTS[key].example}</p>
+                    <span className="mt-2 flex items-center gap-1 text-[11px] text-sky-400 group-hover:text-sky-300">
+                      Explore
+                      <ArrowRight size={11} />
                     </span>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{layer.label}</span>
-                  </div>
-                  <p className="mt-2 text-sm font-medium text-slate-100">{PARTS[key].plain}</p>
-                  <p className="mt-0.5 text-xs leading-snug text-slate-400">{PARTS[key].example}</p>
+                  </a>
                 </li>
               );
             })}

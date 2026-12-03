@@ -23,6 +23,7 @@ The address bar always links to what's on screen, so any view can be shared:
 | Link | Opens |
 |---|---|
 | `#/` (or no hash) | the welcome page for newcomers: how to read a diagram and where to start |
+| `#/part/<kind>` | one kind of part across every system (`client`, `gateway`, `processing`, `storage`, `external`) |
 | `#/<id>` | the system |
 | `#/<id>/step/3` | with walkthrough step 3 selected |
 | `#/<id>/node/<node-id>` | with that component opened (expanded on desktop, details sheet on phones) |

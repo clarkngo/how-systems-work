@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useCatalog, useSearchIndex, useSystem } from './hooks/useSystems';
 import SearchPalette from './components/SearchPalette';
 import Welcome from './components/Welcome';
+import PartPage from './components/PartPage';
+import { LAYERS } from './lib/layers';
 import { useHashRoute, replaceHash } from './hooks/useHashRoute';
 import SystemSwitcher from './components/SystemSwitcher';
 import SystemCanvas from './components/SystemCanvas';
@@ -26,9 +28,12 @@ export default function App() {
   const isMobile = useIsMobile();
 
   const available = catalog.data?.systems.filter((s) => s.file) ?? [];
-  // A bare link (#/ or none, i.e. a first visit) opens the welcome page instead of a system.
-  const home = route.id === '';
-  const entry = home ? null : available.find((s) => s.id === route.id) ?? available[0];
+  // Pages that aren't a system: the welcome page (#/ or no hash, i.e. a first visit) and
+  // one page per kind of part (#/part/storage). An unknown kind falls back to the welcome page.
+  const onPage = route.id === '' || route.id === 'part';
+  const partLayer = route.id === 'part' && LAYERS[route.part] ? route.part : null;
+  const home = onPage && !partLayer;
+  const entry = onPage ? null : available.find((s) => s.id === route.id) ?? available[0];
   const system = useSystem(entry?.file);
   // The system data on screen belongs to the current entry (not still the previous one loading out).
   const loaded = system.data && !system.loading && system.data.id === entry?.id;
@@ -161,9 +166,17 @@ export default function App() {
   // Search: the index downloads the first time it's opened, then stays cached.
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchUsed, setSearchUsed] = useState(false);
-  // The welcome page uses it too, for each system's size.
-  const searchIndex = useSearchIndex(searchUsed || home);
+  // The welcome and part pages use it too.
+  const searchIndex = useSearchIndex(searchUsed || onPage);
+  const [searchQuery, setSearchQuery] = useState('');
   const openSearch = () => {
+    setSearchQuery('');
+    setSearchUsed(true);
+    setSearchOpen(true);
+  };
+  // Opened from a technology chip, already searching for it.
+  const searchFor = (query) => {
+    setSearchQuery(query);
     setSearchUsed(true);
     setSearchOpen(true);
   };
@@ -204,7 +217,7 @@ export default function App() {
     // The search box handles its own keys.
     searchOpen
       ? {}
-      : home
+      : onPage
       ? { '?': () => setHelpOpen((o) => !o), Escape: () => setHelpOpen(false), '/': openSearch }
       : helpOpen
       ? { Escape: () => setHelpOpen(false), '?': () => setHelpOpen(false) }
@@ -261,8 +274,8 @@ export default function App() {
             <span className="hidden lg:inline">Search</span>
             <kbd className="hidden font-mono text-[10px] text-slate-500 lg:inline">⌘K</kbd>
           </button>
-          {/* Modes act on a system, so the welcome page leaves them out. */}
-          {!home && (
+          {/* Modes act on a system, so the welcome and part pages leave them out. */}
+          {!onPage && (
             <>
               <button
                 type="button"
@@ -320,13 +333,15 @@ export default function App() {
           >
             <Keyboard size={14} />
           </button>
-          {catalog.data && (entry || home) && (
+          {catalog.data && (entry || onPage) && (
             <SystemSwitcher systems={catalog.data.systems} value={entry?.id ?? ''} onChange={navigate} />
           )}
         </div>
       </header>
 
-      {home ? (
+      {partLayer ? (
+        <PartPage layer={partLayer} index={searchIndex.data} onSearch={searchFor} />
+      ) : home ? (
         catalog.data ? (
           <Welcome systems={catalog.data.systems} index={searchIndex.data} onLearn={(id) => openSystem(id, true)} onOpen={(id) => openSystem(id)} />
         ) : (
@@ -348,7 +363,7 @@ export default function App() {
       )}
       {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
       {searchOpen && (
-        <SearchPalette index={searchIndex.data} loading={searchIndex.loading} onClose={() => setSearchOpen(false)} />
+        <SearchPalette index={searchIndex.data} loading={searchIndex.loading} initialQuery={searchQuery} onClose={() => setSearchOpen(false)} />
       )}
     </div>
   );
