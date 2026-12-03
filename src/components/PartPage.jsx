@@ -29,6 +29,36 @@ function KindTabs({ layer }) {
   );
 }
 
+// Previous / next kind of part, so the five pages read as one sequence.
+function Pager({ layer }) {
+  const i = PART_KEYS.indexOf(layer);
+  const prev = PART_KEYS[i - 1];
+  const next = PART_KEYS[i + 1];
+  const link = (key, dir) => {
+    const Arrow = dir === 'prev' ? ArrowLeft : ArrowRight;
+    return (
+      <a
+        href={`#/part/${key}`}
+        className={`group flex flex-1 flex-col rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3 hover:border-sky-500/50 ${dir === 'next' ? 'items-end text-right' : ''}`}
+      >
+        <span className="flex items-center gap-1 text-[11px] text-slate-500">
+          {dir === 'prev' && <Arrow size={11} />}
+          {dir === 'prev' ? 'Previous' : 'Next'}
+          {dir === 'next' && <Arrow size={11} />}
+        </span>
+        <span className="text-sm font-medium text-slate-100 group-hover:text-sky-200">{LAYERS[key].label}</span>
+        <span className="text-xs text-slate-400">{PARTS[key].plain}</span>
+      </a>
+    );
+  };
+  return (
+    <nav aria-label="Other kinds of parts" className="flex flex-col gap-3 border-t border-slate-800 pt-6 sm:flex-row">
+      {prev ? link(prev, 'prev') : <span className="hidden flex-1 sm:block" />}
+      {next ? link(next, 'next') : <a href="#/" className="flex flex-1 items-center justify-end rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3 text-sm font-medium text-sky-300 hover:border-sky-500/50">Back to home</a>}
+    </nav>
+  );
+}
+
 // The whole restaurant in one row, with this kind's role lit up.
 function Restaurant({ layer }) {
   return (
@@ -292,6 +322,7 @@ export default function PartPage({ layer, index, onSearch }) {
             <SpotThePart index={index} />
           </>
         )}
+        <Pager layer={layer} />
       </div>
     </main>
   );

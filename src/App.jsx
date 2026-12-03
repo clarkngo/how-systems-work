@@ -5,6 +5,7 @@ import Welcome from './components/Welcome';
 import PartPage from './components/PartPage';
 import { LAYERS } from './lib/layers';
 import { useHashRoute, replaceHash } from './hooks/useHashRoute';
+import GitHubStars from './components/GitHubStars';
 import SystemSwitcher from './components/SystemSwitcher';
 import SystemCanvas from './components/SystemCanvas';
 import Sidebar from './components/Sidebar';
@@ -336,6 +337,10 @@ export default function App() {
           {catalog.data && (entry || onPage) && (
             <SystemSwitcher systems={catalog.data.systems} value={entry?.id ?? ''} onChange={navigate} />
           )}
+          {/* Phones are short on header room; the pill shows from sm up. */}
+          <div className="hidden sm:block">
+            <GitHubStars repo="clarkngo/how-systems-work" />
+          </div>
         </div>
       </header>
 

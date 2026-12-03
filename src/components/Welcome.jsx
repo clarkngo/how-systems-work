@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { ArrowRight, CheckCircle2, GraduationCap, PlayCircle, Siren } from 'lucide-react';
+import SectionNav from './SectionNav';
 import { LAYERS } from '../lib/layers';
 import { loadProgress } from '../lib/learn';
 import { PARTS } from '../lib/parts';
@@ -35,7 +36,16 @@ function Progress({ learned, total }) {
 }
 
 // Home page for first-time visitors: what this is, how to read a diagram, where to begin.
+const SECTIONS = [
+  { id: 'welcome', label: 'Welcome' },
+  { id: 'parts', label: 'Five kinds of parts' },
+  { id: 'start-here', label: 'Start here' },
+  { id: 'ways', label: 'Ways to explore' },
+  { id: 'all-systems', label: 'All systems' },
+];
+
 export default function Welcome({ systems, index, onLearn, onOpen }) {
+  const scrollRef = useRef(null);
   const progress = useMemo(loadProgress, []);
   const sizes = useMemo(() => new Map((index ?? []).map((s) => [s.id, { parts: s.nodes.length, steps: s.steps.length }])), [index]);
   const learnedIn = (id) => (progress[id] ?? []).length;
@@ -53,10 +63,10 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
   }, [systems]);
 
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
+    <main ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-5xl space-y-12 px-4 py-10 sm:px-6 sm:py-14">
         {/* Hero */}
-        <section className="max-w-2xl">
+        <section id="welcome" className="max-w-2xl scroll-mt-4">
           <h2 className="text-3xl font-semibold tracking-tight text-slate-50 sm:text-4xl">See how the apps you use every day work inside.</h2>
           <p className="mt-4 text-base leading-relaxed text-slate-400">
             Each system here is a map of a handful of parts and the messages between them. You don't need to know any of it
@@ -82,10 +92,13 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
               Or browse all {systems.filter((s) => s.file).length} systems
             </button>
           </div>
+          <div className="mt-8">
+            <SectionNav sections={SECTIONS} scrollRef={scrollRef} />
+          </div>
         </section>
 
         {/* How to read a diagram */}
-        <section>
+        <section id="parts" className="scroll-mt-4">
           <h3 className="text-lg font-semibold text-slate-100">Every system is built from five kinds of parts</h3>
           <p className="mt-1 text-sm text-slate-400">
             The colour of a card tells you which kind it is. Lines between cards are messages, labelled with what's sent.
@@ -117,7 +130,7 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
         </section>
 
         {/* Starter path */}
-        <section>
+        <section id="start-here" className="scroll-mt-4">
           <h3 className="text-lg font-semibold text-slate-100">Start here</h3>
           <p className="mt-1 text-sm text-slate-400">Four systems you already use, in order. Each opens in Learn mode.</p>
           <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -150,7 +163,7 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
         </section>
 
         {/* Ways to explore */}
-        <section>
+        <section id="ways" className="scroll-mt-4">
           <h3 className="text-lg font-semibold text-slate-100">Three ways to explore a system</h3>
           <ul className="mt-4 grid gap-3 sm:grid-cols-3">
             {WAYS.map((w) => {
