@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useCatalog, useSearchIndex, useSystem } from './hooks/useSystems';
 import SearchPalette from './components/SearchPalette';
+import Welcome from './components/Welcome';
 import { useHashRoute, replaceHash } from './hooks/useHashRoute';
 import SystemSwitcher from './components/SystemSwitcher';
 import SystemCanvas from './components/SystemCanvas';
@@ -25,7 +26,9 @@ export default function App() {
   const isMobile = useIsMobile();
 
   const available = catalog.data?.systems.filter((s) => s.file) ?? [];
-  const entry = available.find((s) => s.id === route.id) ?? available[0];
+  // A bare link (#/ or none, i.e. a first visit) opens the welcome page instead of a system.
+  const home = route.id === '';
+  const entry = home ? null : available.find((s) => s.id === route.id) ?? available[0];
   const system = useSystem(entry?.file);
   // The system data on screen belongs to the current entry (not still the previous one loading out).
   const loaded = system.data && !system.loading && system.data.id === entry?.id;
@@ -98,6 +101,14 @@ export default function App() {
     restoreAll();
     changeStep(null);
   };
+  // From the welcome page: open a system in Learn mode, or plainly.
+  const openSystem = (id, learn = false) => {
+    setBreakMode(false);
+    setDrillMode(false);
+    restoreAll();
+    setLearnMode(learn);
+    navigate(id);
+  };
   const learnProps = learnMode
     ? {
         learn: {
@@ -150,7 +161,8 @@ export default function App() {
   // Search: the index downloads the first time it's opened, then stays cached.
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchUsed, setSearchUsed] = useState(false);
-  const searchIndex = useSearchIndex(searchUsed);
+  // The welcome page uses it too, for each system's size.
+  const searchIndex = useSearchIndex(searchUsed || home);
   const openSearch = () => {
     setSearchUsed(true);
     setSearchOpen(true);
@@ -192,6 +204,8 @@ export default function App() {
     // The search box handles its own keys.
     searchOpen
       ? {}
+      : home
+      ? { '?': () => setHelpOpen((o) => !o), Escape: () => setHelpOpen(false), '/': openSearch }
       : helpOpen
       ? { Escape: () => setHelpOpen(false), '?': () => setHelpOpen(false) }
       : learnMode
@@ -231,7 +245,9 @@ export default function App() {
     <div className="flex h-dvh flex-col bg-slate-950 text-slate-100">
       <header className="flex items-center justify-between gap-4 border-b border-slate-800 px-4 py-3">
         <h1 className="shrink-0 text-sm font-semibold tracking-tight whitespace-nowrap sm:text-base">
-          How Systems Work
+          <a href="#/" title="Home: where to start" className="hover:text-sky-300">
+            How Systems Work
+          </a>
         </h1>
         <div className="flex min-w-0 items-center gap-2">
           <button
@@ -245,51 +261,56 @@ export default function App() {
             <span className="hidden lg:inline">Search</span>
             <kbd className="hidden font-mono text-[10px] text-slate-500 lg:inline">⌘K</kbd>
           </button>
-          <button
-            type="button"
-            onClick={toggleLearnMode}
-            aria-pressed={learnMode}
-            title="Learn one component at a time (L)"
-            className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ${
-              learnMode ? 'bg-emerald-500/20 text-emerald-200 ring-emerald-500/50' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
-            }`}
-          >
-            <GraduationCap size={13} />
-            <span className="hidden sm:inline">Learn</span>
-          </button>
-          <button
-            type="button"
-            onClick={toggleDrillMode}
-            aria-pressed={drillMode}
-            title="Incident drill: find what's down (D)"
-            className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ${
-              drillMode ? 'bg-orange-500/20 text-orange-200 ring-orange-500/50' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
-            }`}
-          >
-            <Siren size={13} />
-            <span className="hidden sm:inline">Drill</span>
-          </button>
-          <button
-            type="button"
-            onClick={toggleBreakMode}
-            aria-pressed={breakMode}
-            title="Break it: take components down (B)"
-            className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ${
-              breakMode ? 'bg-red-500/20 text-red-200 ring-red-500/50' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
-            }`}
-          >
-            <Unplug size={13} />
-            <span className="hidden sm:inline">Break it</span>
-          </button>
-          <button
-            type="button"
-            onClick={copyLink}
-            aria-label={copied ? 'Link copied' : 'Copy link to this view'}
-            title="Copy link to this system, step and component"
-            className="hidden shrink-0 rounded-md p-1.5 text-slate-400 ring-1 ring-slate-700 hover:text-slate-200 sm:block"
-          >
-            {copied ? <Check size={14} className="text-emerald-400" /> : <Link2 size={14} />}
-          </button>
+          {/* Modes act on a system, so the welcome page leaves them out. */}
+          {!home && (
+            <>
+              <button
+                type="button"
+                onClick={toggleLearnMode}
+                aria-pressed={learnMode}
+                title="Learn one component at a time (L)"
+                className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ${
+                  learnMode ? 'bg-emerald-500/20 text-emerald-200 ring-emerald-500/50' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
+                }`}
+              >
+                <GraduationCap size={13} />
+                <span className="hidden sm:inline">Learn</span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleDrillMode}
+                aria-pressed={drillMode}
+                title="Incident drill: find what's down (D)"
+                className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ${
+                  drillMode ? 'bg-orange-500/20 text-orange-200 ring-orange-500/50' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
+                }`}
+              >
+                <Siren size={13} />
+                <span className="hidden sm:inline">Drill</span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleBreakMode}
+                aria-pressed={breakMode}
+                title="Break it: take components down (B)"
+                className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ${
+                  breakMode ? 'bg-red-500/20 text-red-200 ring-red-500/50' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
+                }`}
+              >
+                <Unplug size={13} />
+                <span className="hidden sm:inline">Break it</span>
+              </button>
+              <button
+                type="button"
+                onClick={copyLink}
+                aria-label={copied ? 'Link copied' : 'Copy link to this view'}
+                title="Copy link to this system, step and component"
+                className="hidden shrink-0 rounded-md p-1.5 text-slate-400 ring-1 ring-slate-700 hover:text-slate-200 sm:block"
+              >
+                {copied ? <Check size={14} className="text-emerald-400" /> : <Link2 size={14} />}
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => setHelpOpen(true)}
@@ -299,13 +320,19 @@ export default function App() {
           >
             <Keyboard size={14} />
           </button>
-          {catalog.data && entry && (
-            <SystemSwitcher systems={catalog.data.systems} value={entry.id} onChange={navigate} />
+          {catalog.data && (entry || home) && (
+            <SystemSwitcher systems={catalog.data.systems} value={entry?.id ?? ''} onChange={navigate} />
           )}
         </div>
       </header>
 
-      {catalog.error || system.error ? (
+      {home ? (
+        catalog.data ? (
+          <Welcome systems={catalog.data.systems} index={searchIndex.data} onLearn={(id) => openSystem(id, true)} onOpen={(id) => openSystem(id)} />
+        ) : (
+          <Message>{catalog.error ? `Could not load system data: ${catalog.error.message}` : 'Loading…'}</Message>
+        )
+      ) : catalog.error || system.error ? (
         <Message>Could not load system data: {(catalog.error || system.error).message}</Message>
       ) : !system.data || system.loading ? (
         <Message>Loading…</Message>
