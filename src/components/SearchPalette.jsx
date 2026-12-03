@@ -29,8 +29,8 @@ function ResultIcon({ entry }) {
 }
 
 // ⌘K palette: type to search every system; ↑/↓ to move, Enter to open, Esc to close.
-export default function SearchPalette({ index, loading, onClose }) {
-  const [query, setQuery] = useState('');
+export default function SearchPalette({ index, loading, onClose, initialQuery = '' }) {
+  const [query, setQuery] = useState(initialQuery);
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef(null);
   const listRef = useRef(null);
