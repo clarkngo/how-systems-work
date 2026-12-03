@@ -11,6 +11,7 @@ import {
   useStore,
 } from '@xyflow/react';
 import { useShortcuts } from '../hooks/useShortcuts';
+import { useTheme } from '../hooks/useTheme';
 import SystemNode from './SystemNode';
 import FlowEdge from './FlowEdge';
 import { toMobileLayout, toDesktopLayout } from '../lib/mobileLayout';
@@ -43,8 +44,8 @@ function styleEdge(edge, flows, activeStep, broken) {
     markerEnd: marker,
     markerStart: bidirectional ? marker : undefined,
     style: { stroke: color, strokeWidth: active ? 2 : 1, opacity: active ? 1 : 0.15, strokeDasharray: broken ? '6 5' : undefined },
-    labelStyle: { fill: '#e2e8f0', fontSize: 11, fontFamily: 'ui-monospace, monospace', opacity: active ? 1 : 0.3 },
-    labelBgStyle: { fill: '#0f172a', fillOpacity: active ? 0.9 : 0.3 },
+    labelStyle: { fill: 'var(--color-slate-200)', fontSize: 11, fontFamily: 'ui-monospace, monospace', opacity: active ? 1 : 0.3 },
+    labelBgStyle: { fill: 'var(--color-slate-900)', fillOpacity: active ? 0.9 : 0.3 },
     labelBgPadding: [6, 3],
     labelBgBorderRadius: 4,
     zIndex: active ? 1 : 0,
@@ -105,6 +106,7 @@ function styleLearnEdge(edge, styled, learn) {
 }
 
 export default function SystemCanvas({ system, activeStep, compact = false, onNodeSelect, breakMode = false, down, onToggleDown, eliminated, pickTitle, focusNode, onFocusNode, learn }) {
+  const theme = useTheme();
   const layout = useMemo(() => (compact ? toMobileLayout(system) : toDesktopLayout(system)), [system, compact]);
 
   // Desktop: every node starts as a compact card; clicked ones expand to the full card.
@@ -227,20 +229,20 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
       fitView
       fitViewOptions={{ padding: compact ? 0.14 : 0.15 }}
       minZoom={0.2}
-      colorMode="dark"
+      colorMode={theme}
       proOptions={{ hideAttribution: true }}
     >
       <FitViewShortcut padding={compact ? 0.14 : 0.15} />
       {learn ? <FitLearned ids={[...learn.visible, ...learn.frontier]} /> : <FocusOnNode id={focusNode} />}
-      <Background gap={24} color="#1e293b" />
+      <Background gap={24} color="var(--color-slate-800)" />
       <Controls showInteractive={false} showZoom={!compact} />
       {!compact && (
         <MiniMap
           pannable
           zoomable
-          nodeColor="#334155"
-          bgColor="#020617"
-          maskColor="rgba(15,23,42,0.6)"
+          nodeColor="var(--color-slate-700)"
+          bgColor="var(--color-slate-950)"
+          maskColor="color-mix(in oklab, var(--color-slate-900) 60%, transparent)"
           style={{ width: 160, height: 100 }}
         />
       )}

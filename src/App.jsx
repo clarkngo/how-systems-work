@@ -5,6 +5,7 @@ import Welcome from './components/Welcome';
 import PartPage from './components/PartPage';
 import { LAYERS } from './lib/layers';
 import { useHashRoute, replaceHash } from './hooks/useHashRoute';
+import { setTheme, useTheme } from './hooks/useTheme';
 import GitHubStars from './components/GitHubStars';
 import SystemSwitcher from './components/SystemSwitcher';
 import SystemCanvas from './components/SystemCanvas';
@@ -13,7 +14,7 @@ import MobileView from './components/MobileView';
 import { useIsMobile } from './hooks/useIsMobile';
 import { useShortcuts } from './hooks/useShortcuts';
 import ShortcutHelp from './components/ShortcutHelp';
-import { Check, GraduationCap, Keyboard, Link2, Search, Siren, Unplug } from 'lucide-react';
+import { Check, GraduationCap, Keyboard, Link2, Moon, Search, Siren, Sun, Unplug } from 'lucide-react';
 import { useLearn } from './hooks/useLearn';
 import { useDrill } from './hooks/useDrill';
 import { useAutoplay } from './hooks/useAutoplay';
@@ -162,6 +163,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when the system changes
   }, [entry?.id]);
 
+  const theme = useTheme();
   const [helpOpen, setHelpOpen] = useState(false);
 
   // Search: the index downloads the first time it's opened, then stays cached.
@@ -325,6 +327,15 @@ export default function App() {
               </button>
             </>
           )}
+          <button
+            type="button"
+            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+            aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+            title={theme === 'light' ? 'Dark mode' : 'Light mode'}
+            className="shrink-0 rounded-md p-1.5 text-slate-400 ring-1 ring-slate-700 hover:text-slate-200"
+          >
+            {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+          </button>
           <button
             type="button"
             onClick={() => setHelpOpen(true)}
