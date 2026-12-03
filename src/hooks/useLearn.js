@@ -13,8 +13,12 @@ export function useLearn(system, active, current, setCurrent) {
   const total = system?.nodes.length ?? 0;
 
   // Turning Learn on (or switching systems in it) picks up where the learner left off.
+  // Progress is re-read from storage first, in case another tab moved it on.
   useEffect(() => {
-    if (active && system && !current) setCurrent(nextUp(system, learned) ?? system.nodes[0].id);
+    if (!active || !system) return;
+    const fresh = loadProgress();
+    setProgress(fresh);
+    if (!current) setCurrent(nextUp(system, new Set(fresh[system.id] ?? [])) ?? system.nodes[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the mode or system changes
   }, [active, system?.id]);
 
