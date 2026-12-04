@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { LAYERS, CRITICALITY } from '../lib/layers';
+import { techFor } from '../lib/tech';
 
 const sectionTitle = 'mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500';
 
@@ -26,14 +27,27 @@ export function NodeHeader({ data, size = 'md' }) {
   );
 }
 
+// A technology with its own page is a link to it (nodrag: clickable inside a diagram card).
 export function TechChips({ tech }) {
   return (
     <div className="flex flex-wrap gap-1">
-      {tech.map((t) => (
-        <span key={t} className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
-          {t}
-        </span>
-      ))}
+      {tech.map((t) => {
+        const page = techFor(t);
+        return page ? (
+          <a
+            key={t}
+            href={`#/tech/${page.id}`}
+            title={`About ${page.name}: how it works, where else it's used`}
+            className="nodrag rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/25"
+          >
+            {t}
+          </a>
+        ) : (
+          <span key={t} className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+            {t}
+          </span>
+        );
+      })}
     </div>
   );
 }

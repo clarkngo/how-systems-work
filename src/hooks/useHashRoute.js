@@ -6,9 +6,10 @@ import { useEffect, useState } from 'react';
 //   #/rag-ai/node/vector-db      …with that component opened
 //   #/rag-ai/step/3/node/vector-db
 //   #/part/storage               a kind of part, across all systems
+//   #/tech/kafka                 a technology: how it works, where it's used, alternatives
 export function parseHash(hash) {
   const [id = '', ...rest] = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-  const route = { id, step: null, node: null, part: id === 'part' ? rest[0] ?? null : null };
+  const route = { id, step: null, node: null, part: id === 'part' ? rest[0] ?? null : null, tech: id === 'tech' ? rest[0] ?? null : null };
   for (let i = 0; i < rest.length - 1; i += 2) {
     if (rest[i] === 'step' && /^\d+$/.test(rest[i + 1])) route.step = Number(rest[i + 1]);
     if (rest[i] === 'node' && rest[i + 1]) route.node = rest[i + 1];

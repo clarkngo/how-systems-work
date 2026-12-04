@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Boxes, CornerDownLeft, ListOrdered, Search, Workflow } from 'lucide-react';
+import { Boxes, CornerDownLeft, Package, ListOrdered, Search, Workflow } from 'lucide-react';
 import { LAYERS } from '../lib/layers';
 import { buildEntries, matchedTech, search } from '../lib/search';
 
 const GROUP = {
+  tech: { label: 'Technologies', icon: Package },
   system: { label: 'Systems', icon: Workflow },
   component: { label: 'Components', icon: Boxes },
   step: { label: 'Walkthrough steps', icon: ListOrdered },

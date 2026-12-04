@@ -2,15 +2,23 @@
 // walkthrough steps. Each result links straight to its system/step/component.
 import { buildHash } from '../hooks/useHashRoute';
 import { LAYERS } from './layers';
+import { TECH } from './tech';
 
-const LIMITS = { system: 5, component: 8, step: 5 };
+const LIMITS = { tech: 2, system: 5, component: 8, step: 5 };
 
 // Case- and hyphen-insensitive, so "rerank" finds "Re-ranker" and "re-rank" finds "Rerank".
 const normalize = (text) => text.toLowerCase().replace(/-/g, '');
 
 // Flatten the search index into scorable entries with weighted fields.
 export function buildEntries(index) {
-  const entries = [];
+  const entries = TECH.map((t) => ({
+    kind: 'tech',
+    key: `tech/${t.id}`,
+    title: t.name,
+    subtitle: 'Technology: how it works, where it is used, alternatives',
+    href: `#/tech/${t.id}`,
+    fields: [[`${t.name} ${t.id}`, 12]],
+  }));
   for (const sys of index) {
     entries.push({
       kind: 'system',
@@ -74,7 +82,7 @@ export function search(entries, query) {
     .filter((r) => r.s > 0)
     .sort((a, b) => b.s - a.s || a.e.title.localeCompare(b.e.title));
 
-  const groups = ['system', 'component', 'step']
+  const groups = ['tech', 'system', 'component', 'step']
     .map((kind) => ({ kind, items: scored.filter((r) => r.e.kind === kind).slice(0, LIMITS[kind]).map((r) => r.e) }))
     .filter((g) => g.items.length);
 

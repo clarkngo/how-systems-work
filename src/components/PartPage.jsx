@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Search, Shuffle } from 'lucide-react';
 import { LAYERS } from '../lib/layers';
+import { techFor } from '../lib/tech';
 import { PARTS, PART_KEYS, componentsOf, connectionCounts, neighboursOf, spotQuestion, techOf } from '../lib/parts';
 
 const sectionTitle = 'text-lg font-semibold text-slate-100';
@@ -138,18 +139,28 @@ function Examples({ index, layer, onSearch }) {
       {tech.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-xs text-slate-500">Common technologies:</span>
-          {tech.map((t) => (
-            <button
-              key={t.name}
-              type="button"
-              onClick={() => onSearch(t.name)}
-              title={`Search every system for ${t.name}`}
-              className="flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700"
-            >
-              {t.name}
-              <span className="text-slate-500">×{t.count}</span>
-            </button>
-          ))}
+          {tech.map((t) => {
+            // A technology with its own page links there; the rest open search.
+            const page = techFor(t.name);
+            const look = 'flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px]';
+            return page ? (
+              <a key={t.name} href={`#/tech/${page.id}`} title={`About ${page.name}`} className={`${look} bg-sky-500/15 text-sky-200 hover:bg-sky-500/25`}>
+                {t.name}
+                <span className="text-sky-400/70">×{t.count}</span>
+              </a>
+            ) : (
+              <button
+                key={t.name}
+                type="button"
+                onClick={() => onSearch(t.name)}
+                title={`Search every system for ${t.name}`}
+                className={`${look} bg-slate-800 text-slate-300 hover:bg-slate-700`}
+              >
+                {t.name}
+                <span className="text-slate-500">×{t.count}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
