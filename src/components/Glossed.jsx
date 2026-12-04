@@ -5,6 +5,7 @@ import { findTerms, glossaryById } from '../lib/glossary';
 import { techById } from '../lib/tech';
 import { useCatalog } from '../hooks/useSystems';
 import { parseHash } from '../hooks/useHashRoute';
+import { GLOSSARY_SEEN, markSeen } from '../lib/progress';
 
 const WIDTH = 288;
 // Only one definition is open at a time.
@@ -78,6 +79,7 @@ function Term({ id, children }) {
     e.stopPropagation();
     if (open) return close();
     closeOpen?.();
+    markSeen(GLOSSARY_SEEN, id);
     setAnchor(ref.current.getBoundingClientRect());
     closeOpen = close;
   };

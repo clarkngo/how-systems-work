@@ -4,6 +4,7 @@ import { computeImpact } from '../lib/breakage';
 import BreakPanel, { StatusBadge } from './BreakPanel';
 import DrillPanel from './DrillPanel';
 import LearnPanel from './LearnPanel';
+import BuildPanel from './BuildPanel';
 import { PlayControls, StepProgress } from './Autoplay';
 import Glossed from './Glossed';
 
@@ -30,7 +31,7 @@ export function Legend({ flows }) {
   );
 }
 
-export default function Sidebar({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, autoplay, learn }) {
+export default function Sidebar({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, autoplay, learn, build }) {
   const impact = useMemo(() => computeImpact(system, down), [system, down]);
   // In a drill the steps show the symptoms, not what the learner has clicked.
   const stepStatus = drill?.drill ? drill.drill.symptoms : impact.stepStatus;
@@ -44,6 +45,8 @@ export default function Sidebar({ system, activeStep, onStepChange, breakMode, d
         </p>
       </section>
 
+      {build && <BuildPanel system={system} build={build} />}
+
       {learn && <LearnPanel system={system} learn={learn} onStop={learn.stop} onDrill={learn.drill} />}
 
       {drill?.drill && (
@@ -55,7 +58,7 @@ export default function Sidebar({ system, activeStep, onStepChange, breakMode, d
       )}
 
       {/* The walkthrough lights up components not met yet, so it waits until Learn ends. */}
-      {!learn && <section>
+      {!learn && !build && <section data-tour="steps">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">Walkthrough</h3>
           <div className="flex items-center gap-2">

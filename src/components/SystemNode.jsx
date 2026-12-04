@@ -23,6 +23,7 @@ function breakStyle(data, accent) {
   if (data.learnState === 'frontier') return { border: 'border-dashed border-slate-500 opacity-60 hover:opacity-100', title: 'Not met yet. Click to learn it next' };
   if (data.learnState === 'current') return { border: `${accent} ring-2 ring-emerald-400/70`, title: 'Learning this one' };
   if (data.learnState === 'learned') return { border: accent, title: 'Learned. Click to review' };
+  if (data.buildState === 'new') return { border: `${accent} ring-2 ring-amber-400/70`, title: 'Just added. Click for details' };
   if (data.down) return { border: 'border-dashed border-red-500 bg-red-950/60', title: 'Down. Click to bring it back' };
   if (data.eliminated) return { border: 'border-slate-700 grayscale brightness-50 line-through', title: 'Ruled out' };
   if (data.breakMode) return { border: `${accent} cursor-crosshair`, title: data.pickTitle ?? 'Click to take it down' };

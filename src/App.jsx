@@ -5,6 +5,13 @@ import Welcome from './components/Welcome';
 import PartPage from './components/PartPage';
 import TechPage from './components/TechPage';
 import GlossaryPage from './components/GlossaryPage';
+import PathPage from './components/PathPage';
+import PatternPage from './components/PatternPage';
+import ProgressPage from './components/ProgressPage';
+import Tour from './components/Tour';
+import { buildStage, hasBuildup } from './lib/buildup';
+import { PATH_SYSTEMS } from './lib/path';
+import { saveBuildStage, tourDone } from './lib/progress';
 import { techById } from './lib/tech';
 import { LAYERS } from './lib/layers';
 import { useHashRoute, replaceHash } from './hooks/useHashRoute';
@@ -17,7 +24,7 @@ import MobileView from './components/MobileView';
 import { useIsMobile } from './hooks/useIsMobile';
 import { useShortcuts } from './hooks/useShortcuts';
 import ShortcutHelp from './components/ShortcutHelp';
-import { Check, GraduationCap, Keyboard, Link2, Moon, Search, Siren, Sun, Unplug } from 'lucide-react';
+import { BarChart3, Check, GraduationCap, Hammer, Keyboard, Link2, Moon, Search, Siren, Sun, Unplug } from 'lucide-react';
 import { useLearn } from './hooks/useLearn';
 import { useDrill } from './hooks/useDrill';
 import { useAutoplay } from './hooks/useAutoplay';
@@ -35,12 +42,16 @@ export default function App() {
   const available = catalog.data?.systems.filter((s) => s.file) ?? [];
   // Pages that aren't a system: the welcome page (#/ or no hash, i.e. a first visit), one
   // page per kind of part (#/part/storage) and per technology (#/tech/kafka), and the
-  // glossary (#/glossary). An unknown kind or technology falls back to the welcome page.
-  const onPage = ['', 'part', 'tech', 'glossary'].includes(route.id);
+  // glossary (#/glossary), the learning path (#/path), patterns (#/pattern, #/pattern/cache)
+  // and progress (#/progress). An unknown kind or technology falls back to the welcome page.
+  const onPage = ['', 'part', 'tech', 'glossary', 'path', 'pattern', 'progress'].includes(route.id);
   const glossary = route.id === 'glossary';
+  const pathPage = route.id === 'path';
+  const patternPage = route.id === 'pattern';
+  const progressPage = route.id === 'progress';
   const partLayer = route.id === 'part' && LAYERS[route.part] ? route.part : null;
   const techId = route.id === 'tech' && techById[route.tech] ? route.tech : null;
-  const home = onPage && !partLayer && !techId && !glossary;
+  const home = onPage && !partLayer && !techId && !glossary && !pathPage && !patternPage && !progressPage;
   const entry = onPage ? null : available.find((s) => s.id === route.id) ?? available[0];
   const system = useSystem(entry?.file);
   // The system data on screen belongs to the current entry (not still the previous one loading out).
@@ -61,6 +72,7 @@ export default function App() {
   const restoreAll = () => setDown(new Set());
   const toggleBreakMode = () => {
     setBreakMode((on) => !on);
+    setBuildMode(false);
     setDrillMode(false);
     setLearnMode(false);
     restoreAll();
@@ -71,6 +83,7 @@ export default function App() {
   const drills = useDrill(system.data);
   const toggleDrillMode = () => {
     setDrillMode((on) => !on);
+    setBuildMode(false);
     setBreakMode(false);
     setLearnMode(false);
     restoreAll();
@@ -109,19 +122,62 @@ export default function App() {
   const learning = useLearn(system.data, learnMode && loaded, focusNode, setFocusNode);
   const toggleLearnMode = () => {
     setLearnMode((on) => !on);
+    setBuildMode(false);
     setBreakMode(false);
     setDrillMode(false);
     restoreAll();
     changeStep(null);
   };
-  // From the welcome page: open a system in Learn mode, or plainly.
-  const openSystem = (id, learn = false) => {
+  // Build it up: the starter systems told from the simplest version to the real design.
+  const [buildMode, setBuildMode] = useState(false);
+  const [buildIndex, setBuildIndex] = useState(0);
+  const canBuild = !onPage && entry && hasBuildup(entry.id);
+  const building = buildMode && canBuild && loaded;
+  const stage = useMemo(() => (building ? buildStage(entry.id, buildIndex) : null), [building, entry?.id, buildIndex]);
+  useEffect(() => {
+    if (stage) saveBuildStage(entry.id, stage.index + 1);
+  }, [stage, entry?.id]);
+  const goStage = (i) => stage && setBuildIndex(Math.min(Math.max(i, 0), stage.count - 1));
+  const toggleBuildMode = () => {
+    if (!canBuild) return false;
+    setBuildMode((on) => !on);
+    setBuildIndex(0);
+    // The story starts with every card closed, including one Learn had open.
+    setFocusNode(null);
+    setLearnMode(false);
     setBreakMode(false);
     setDrillMode(false);
     restoreAll();
-    setLearnMode(learn);
+    changeStep(null);
+  };
+  const buildProps = stage
+    ? {
+        build: {
+          stage,
+          go: goStage,
+          stop: () => setBuildMode(false),
+          learn: () => {
+            setBuildMode(false);
+            setLearnMode(true);
+          },
+        },
+      }
+    : {};
+
+  // From the other pages: open a system plainly, in Learn mode, or built up from scratch.
+  const openSystem = (id, mode = null) => {
+    setBreakMode(false);
+    setDrillMode(false);
+    restoreAll();
+    setLearnMode(mode === 'learn' || mode === true);
+    setBuildMode(mode === 'build');
+    setBuildIndex(0);
     navigate(id);
   };
+  // After finishing a system on the learning path, the next one on it.
+  const pathIndex = PATH_SYSTEMS.findIndex((s) => s.id === entry?.id);
+  const nextPathId = pathIndex >= 0 ? PATH_SYSTEMS[pathIndex + 1]?.id : null;
+  const nextSystem = nextPathId ? available.find((s) => s.id === nextPathId) : null;
   const learnProps = learnMode
     ? {
         learn: {
@@ -131,6 +187,8 @@ export default function App() {
             setLearnMode(false);
             setDrillMode(true);
           },
+          onPath: pathIndex >= 0,
+          nextSystem: nextSystem && { title: nextSystem.title, open: () => openSystem(nextSystem.id, 'learn') },
         },
       }
     : {};
@@ -165,12 +223,14 @@ export default function App() {
 
   useEffect(() => {
     setDown(new Set());
+    setBuildIndex(0);
     autoplay.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when the system changes
   }, [entry?.id]);
 
   const theme = useTheme();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(() => !tourDone());
 
   // Search: the index downloads the first time it's opened, then stays cached.
   const [searchOpen, setSearchOpen] = useState(false);
@@ -230,6 +290,22 @@ export default function App() {
       ? { '?': () => setHelpOpen((o) => !o), Escape: () => setHelpOpen(false), '/': openSearch }
       : helpOpen
       ? { Escape: () => setHelpOpen(false), '?': () => setHelpOpen(false) }
+      : stage
+      ? {
+          ArrowRight: () => goStage(stage.index + 1),
+          j: () => goStage(stage.index + 1),
+          ArrowLeft: () => goStage(stage.index - 1),
+          k: () => goStage(stage.index - 1),
+          Escape: () => (otherDialogOpen() ? false : setBuildMode(false)),
+          ']': () => moveSystem(1),
+          '[': () => moveSystem(-1),
+          '?': () => setHelpOpen(true),
+          '/': openSearch,
+          u: toggleBuildMode,
+          l: toggleLearnMode,
+          b: toggleBreakMode,
+          d: toggleDrillMode,
+        }
       : learnMode
       ? {
           ']': () => moveSystem(1),
@@ -237,6 +313,7 @@ export default function App() {
           '?': () => setHelpOpen(true),
           '/': openSearch,
           l: toggleLearnMode,
+          u: toggleBuildMode,
           b: toggleBreakMode,
           d: toggleDrillMode,
         }
@@ -259,6 +336,7 @@ export default function App() {
           r: () => (breakMode ? restoreAll() : false),
           d: toggleDrillMode,
           l: toggleLearnMode,
+          u: toggleBuildMode,
           n: () => (current?.outcome ? drills.start() : false),
         },
   );
@@ -286,8 +364,23 @@ export default function App() {
           {/* Modes act on a system, so the other pages leave them out. */}
           {!onPage && (
             <>
+              {canBuild && (
+                <button
+                  type="button"
+                  onClick={toggleBuildMode}
+                  aria-pressed={buildMode}
+                  title="Build it up from the simplest version (U)"
+                  className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ring-1 ${
+                    buildMode ? 'bg-amber-500/20 text-amber-200 ring-amber-500/50' : 'text-slate-400 ring-slate-700 hover:text-slate-200'
+                  }`}
+                >
+                  <Hammer size={13} />
+                  <span className="hidden md:inline">Build it up</span>
+                </button>
+              )}
               <button
                 type="button"
+                data-tour="learn"
                 onClick={toggleLearnMode}
                 aria-pressed={learnMode}
                 title="Learn one component at a time (L)"
@@ -333,6 +426,14 @@ export default function App() {
               </button>
             </>
           )}
+          <a
+            href="#/progress"
+            aria-label="My progress"
+            title="My progress"
+            className={`hidden shrink-0 rounded-md p-1.5 ring-1 ring-slate-700 hover:text-slate-200 sm:block ${progressPage ? 'text-emerald-300' : 'text-slate-400'}`}
+          >
+            <BarChart3 size={14} />
+          </a>
           <button
             type="button"
             onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
@@ -361,11 +462,25 @@ export default function App() {
         </div>
       </header>
 
-      {glossary ? (
+      {pathPage ? (
+        catalog.data ? (
+          <PathPage systems={catalog.data.systems} index={searchIndex.data} onLearn={(id) => openSystem(id, 'learn')} onBuild={(id) => openSystem(id, 'build')} />
+        ) : (
+          <Message>Loading…</Message>
+        )
+      ) : patternPage ? (
+        <PatternPage patternId={route.pattern} index={searchIndex.data} systems={catalog.data?.systems ?? []} onLearn={(id) => openSystem(id, 'learn')} />
+      ) : progressPage ? (
+        catalog.data ? (
+          <ProgressPage systems={catalog.data.systems} index={searchIndex.data} onLearn={(id) => openSystem(id, 'learn')} />
+        ) : (
+          <Message>Loading…</Message>
+        )
+      ) : glossary ? (
         <GlossaryPage termId={route.term} systems={catalog.data?.systems ?? []} />
       ) : techId ? (
         catalog.data ? (
-          <TechPage techId={techId} index={searchIndex.data} systems={catalog.data.systems} onLearn={(id) => openSystem(id, true)} />
+          <TechPage techId={techId} index={searchIndex.data} systems={catalog.data.systems} onLearn={(id) => openSystem(id, 'learn')} />
         ) : (
           <Message>Loading…</Message>
         )
@@ -373,7 +488,13 @@ export default function App() {
         <PartPage layer={partLayer} index={searchIndex.data} onSearch={searchFor} />
       ) : home ? (
         catalog.data ? (
-          <Welcome systems={catalog.data.systems} index={searchIndex.data} onLearn={(id) => openSystem(id, true)} onOpen={(id) => openSystem(id)} />
+          <Welcome
+            systems={catalog.data.systems}
+            index={searchIndex.data}
+            onLearn={(id) => openSystem(id, 'learn')}
+            onBuild={(id) => openSystem(id, 'build')}
+            onOpen={(id) => openSystem(id)}
+          />
         ) : (
           <Message>{catalog.error ? `Could not load system data: ${catalog.error.message}` : 'Loading…'}</Message>
         )
@@ -382,16 +503,20 @@ export default function App() {
       ) : !system.data || system.loading ? (
         <Message>Loading…</Message>
       ) : isMobile ? (
-        <MobileView key={system.data.id} system={system.data} activeStep={activeStep} onStepChange={changeStep} autoplay={autoplay} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} {...learnProps} />
+        <MobileView key={system.data.id} system={system.data} activeStep={activeStep} onStepChange={changeStep} autoplay={autoplay} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} {...learnProps} {...buildProps} />
       ) : (
         <main className="flex min-h-0 flex-1">
           <div className="min-h-0 flex-1">
-            <SystemCanvas key={system.data.id} system={system.data} activeStep={activeStep} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} {...learnProps} />
+            <SystemCanvas key={system.data.id} system={system.data} activeStep={activeStep} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} {...learnProps} build={stage} />
           </div>
-          <Sidebar system={system.data} activeStep={activeStep} onStepChange={changeStep} autoplay={autoplay} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} {...learnProps} />
+          <Sidebar system={system.data} activeStep={activeStep} onStepChange={changeStep} autoplay={autoplay} focusNode={focusNode} onFocusNode={setFocusNode} {...modeProps} {...learnProps} {...buildProps} />
         </main>
       )}
-      {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
+      {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} onTour={onPage ? undefined : () => { setHelpOpen(false); setTourOpen(true); }} />}
+      {/* The first time someone opens a system, a short tour of how to read it. */}
+      {tourOpen && loaded && !onPage && !learnMode && !stage && !drillMode && !breakMode && (
+        <Tour mobile={isMobile} onClose={() => setTourOpen(false)} />
+      )}
       {searchOpen && (
         <SearchPalette index={searchIndex.data} loading={searchIndex.loading} initialQuery={searchQuery} onClose={() => setSearchOpen(false)} />
       )}

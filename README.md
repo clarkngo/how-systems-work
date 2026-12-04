@@ -26,6 +26,9 @@ The address bar always links to what's on screen, so any view can be shared:
 | `#/part/<kind>` | one kind of part across every system (`client`, `gateway`, `processing`, `storage`, `external`) |
 | `#/tech/<tech>` | one technology: how it works, where it's used, alternatives (ids in `src/lib/tech.js`) |
 | `#/glossary/<term>` | the glossary, opened at one term (terms and their matching patterns in `src/lib/glossary.js`) |
+| `#/path` | the learning path: 16 systems in five chapters (`src/lib/path.js`) |
+| `#/pattern/<id>` | a design that repeats across systems, and where it's used (`src/lib/patterns.js`; `#/pattern` lists them) |
+| `#/progress` | everything learned so far, kept in this browser |
 | `#/<id>` | the system |
 | `#/<id>/step/3` | with walkthrough step 3 selected |
 | `#/<id>/node/<node-id>` | with that component opened (expanded on desktop, details sheet on phones) |

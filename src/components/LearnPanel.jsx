@@ -159,8 +159,30 @@ function Finished({ system, learn, onDrill }) {
         <CheckCircle2 size={14} />
         You've met all {learn.total} components of {system.title}.
       </p>
+      {learn.nextSystem && (
+        <button
+          type="button"
+          onClick={learn.nextSystem.open}
+          className="flex w-full items-center justify-between gap-2 rounded-md bg-emerald-500 px-3 py-1.5 text-left font-semibold text-slate-950 hover:bg-emerald-400"
+        >
+          <span>
+            <span className="block text-[10px] font-semibold uppercase tracking-wider text-emerald-950/70">Next on the path</span>
+            {learn.nextSystem.title}
+          </span>
+          <ArrowRight size={14} className="shrink-0" />
+        </button>
+      )}
+      {learn.onPath && !learn.nextSystem && (
+        <p className="text-emerald-200">
+          That's the end of the{' '}
+          <a href="#/path" className="underline hover:text-emerald-100">
+            learning path
+          </a>
+          . Well done.
+        </p>
+      )}
       <p className="text-slate-400">Test it: in a drill one of them is down, and you find which from the symptoms.</p>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={onDrill} className="flex items-center gap-1 rounded-full bg-orange-500 px-3 py-1 font-semibold text-slate-950">
           <Siren size={12} />
           Start a drill

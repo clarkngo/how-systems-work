@@ -4,6 +4,7 @@
 // Runs before `vite` and `vite build`; the output is generated, not committed.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { patternsIn } from '../src/lib/patterns.js';
 
 const DIR = 'public/systems';
 const { systems } = JSON.parse(readFileSync(join(DIR, 'index.json'), 'utf8'));
@@ -21,6 +22,8 @@ const index = systems
       // [source, target, payload]: which kinds of part talk to which, and what they send.
       links: sys.edges.map((e) => [e.source, e.target, e.data.payload]),
       steps: sys.walkthrough.map((w) => ({ step: w.step, title: w.title })),
+      // Which repeating designs it uses, and in which components (see src/lib/patterns.js).
+      patterns: patternsIn(sys),
     };
   });
 
