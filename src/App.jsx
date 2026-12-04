@@ -4,6 +4,7 @@ import SearchPalette from './components/SearchPalette';
 import Welcome from './components/Welcome';
 import PartPage from './components/PartPage';
 import TechPage from './components/TechPage';
+import GlossaryPage from './components/GlossaryPage';
 import { techById } from './lib/tech';
 import { LAYERS } from './lib/layers';
 import { useHashRoute, replaceHash } from './hooks/useHashRoute';
@@ -33,12 +34,13 @@ export default function App() {
 
   const available = catalog.data?.systems.filter((s) => s.file) ?? [];
   // Pages that aren't a system: the welcome page (#/ or no hash, i.e. a first visit), one
-  // page per kind of part (#/part/storage) and per technology (#/tech/kafka). An unknown
-  // kind or technology falls back to the welcome page.
-  const onPage = ['', 'part', 'tech'].includes(route.id);
+  // page per kind of part (#/part/storage) and per technology (#/tech/kafka), and the
+  // glossary (#/glossary). An unknown kind or technology falls back to the welcome page.
+  const onPage = ['', 'part', 'tech', 'glossary'].includes(route.id);
+  const glossary = route.id === 'glossary';
   const partLayer = route.id === 'part' && LAYERS[route.part] ? route.part : null;
   const techId = route.id === 'tech' && techById[route.tech] ? route.tech : null;
-  const home = onPage && !partLayer && !techId;
+  const home = onPage && !partLayer && !techId && !glossary;
   const entry = onPage ? null : available.find((s) => s.id === route.id) ?? available[0];
   const system = useSystem(entry?.file);
   // The system data on screen belongs to the current entry (not still the previous one loading out).
@@ -359,7 +361,9 @@ export default function App() {
         </div>
       </header>
 
-      {techId ? (
+      {glossary ? (
+        <GlossaryPage termId={route.term} systems={catalog.data?.systems ?? []} />
+      ) : techId ? (
         catalog.data ? (
           <TechPage techId={techId} index={searchIndex.data} systems={catalog.data.systems} onLearn={(id) => openSystem(id, true)} />
         ) : (

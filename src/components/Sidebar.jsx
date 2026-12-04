@@ -5,6 +5,7 @@ import BreakPanel, { StatusBadge } from './BreakPanel';
 import DrillPanel from './DrillPanel';
 import LearnPanel from './LearnPanel';
 import { PlayControls, StepProgress } from './Autoplay';
+import Glossed from './Glossed';
 
 export function Legend({ flows }) {
   return (
@@ -38,7 +39,9 @@ export default function Sidebar({ system, activeStep, onStepChange, breakMode, d
     <aside className="flex w-80 flex-col gap-5 overflow-y-auto border-l border-slate-800 bg-slate-950 p-4">
       <section>
         <h2 className="text-base font-semibold text-slate-100">{system.title}</h2>
-        <p className="mt-1 text-sm leading-relaxed text-slate-400">{system.summary}</p>
+        <p className="mt-1 text-sm leading-relaxed text-slate-400">
+          <Glossed text={system.summary} />
+        </p>
       </section>
 
       {learn && <LearnPanel system={system} learn={learn} onStop={learn.stop} onDrill={learn.drill} />}
@@ -81,7 +84,11 @@ export default function Sidebar({ system, activeStep, onStepChange, breakMode, d
                     <span className="min-w-0 flex-1">{w.title}</span>
                     <StatusBadge status={stepStatus.get(w.step)} />
                   </div>
-                  {active && <p className="mt-1 pl-5 text-xs leading-relaxed text-slate-400">{w.text}</p>}
+                  {active && (
+                    <p className="mt-1 pl-5 text-xs leading-relaxed text-slate-400">
+                      <Glossed text={w.text} />
+                    </p>
+                  )}
                   {active && <StepProgress autoplay={autoplay} stepKey={w.step} className="mt-2 ml-5" />}
                 </button>
               </li>

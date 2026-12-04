@@ -92,6 +92,9 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
             >
               Or browse all {systems.filter((s) => s.file).length} systems
             </button>
+            <a href="#/glossary" className="text-sm text-sky-400 hover:text-sky-300">
+              Stuck on a word? Glossary
+            </a>
           </div>
           <div className="mt-8">
             <SectionNav sections={SECTIONS} scrollRef={scrollRef} />

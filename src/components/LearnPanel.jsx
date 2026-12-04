@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowLeftRight, ArrowRight, Check, CheckCircle2, GraduationCap, RotateCcw, Siren, X } from 'lucide-react';
 import { NodeHeader, TechChips } from './NodeDetails';
 import { linksBetween } from '../lib/learn';
+import Glossed from './Glossed';
 
 const sectionTitle = 'mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500';
 const labelOf = (system, id) => system.nodes.find((n) => n.id === id).data.label;
@@ -193,7 +194,9 @@ export default function LearnPanel({ system, learn, onStop, onDrill, compact = f
                   {node.data.responsibilities.slice(0, compact ? 1 : 2).map((r) => (
                     <li key={r} className="flex gap-1.5">
                       <span className="text-emerald-400">•</span>
-                      <span>{r}</span>
+                      <span>
+                        <Glossed text={r} />
+                      </span>
                     </li>
                   ))}
                 </ul>

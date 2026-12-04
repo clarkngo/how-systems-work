@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { LAYERS, CRITICALITY } from '../lib/layers';
 import { techFor } from '../lib/tech';
+import Glossed from './Glossed';
 
 const sectionTitle = 'mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500';
 
@@ -78,7 +79,9 @@ export function Responsibilities({ items }) {
         {items.map((r) => (
           <li key={r} className="flex gap-1.5 text-xs leading-snug text-slate-300">
             <CheckCircle2 size={12} className="mt-0.5 shrink-0 text-emerald-400" />
-            {r}
+            <span>
+              <Glossed text={r} />
+            </span>
           </li>
         ))}
       </ul>
@@ -95,15 +98,17 @@ export function FailureModes({ items }) {
           <li key={f.scenario} className="rounded-lg border border-red-500/20 bg-red-500/5 p-2 text-xs leading-snug">
             <div className="flex gap-1.5 font-medium text-red-200">
               <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-              {f.scenario}
+              <span>
+                <Glossed text={f.scenario} />
+              </span>
             </div>
             <p className="mt-1 text-slate-400">
               <span className="text-slate-500">Impact: </span>
-              {f.impact}
+              <Glossed text={f.impact} />
             </p>
             <p className="mt-0.5 text-slate-300">
               <span className="text-slate-500">Mitigation: </span>
-              {f.mitigation}
+              <Glossed text={f.mitigation} />
             </p>
           </li>
         ))}
