@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, CheckCircle2, GraduationCap, Search } from 'lucide-react';
 import { LAYERS } from '../lib/layers';
 import { TECH, techById, usesOf } from '../lib/tech';
+import Glossed from './Glossed';
 
 const PAGE = 10;
 const card = 'rounded-xl border border-slate-800 bg-slate-900/60 p-4';
@@ -78,7 +79,9 @@ function List({ title, icon: Icon, tone, items }) {
         {items.map((item) => (
           <li key={item} className="flex gap-2">
             <span className={tone}>•</span>
-            <span>{item}</span>
+            <span>
+              <Glossed text={item} />
+            </span>
           </li>
         ))}
       </ul>
@@ -181,7 +184,9 @@ export default function TechPage({ techId, index, systems, onLearn }) {
         <header className="max-w-3xl space-y-3">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Technology</p>
           <h2 className="text-3xl font-semibold tracking-tight text-slate-50">{tech.name}</h2>
-          <p className="text-base leading-relaxed text-slate-400">{tech.oneLine}</p>
+          <p className="text-base leading-relaxed text-slate-400">
+            <Glossed text={tech.oneLine} />
+          </p>
           {uses.length > 0 && <Roles uses={uses} />}
         </header>
 
@@ -201,7 +206,9 @@ export default function TechPage({ techId, index, systems, onLearn }) {
             {tech.alternatives.map((a) => (
               <li key={a.name} className={card}>
                 <p className="text-sm font-medium text-slate-100">{a.name}</p>
-                <p className="mt-1 text-sm leading-snug text-slate-400">{a.when}</p>
+                <p className="mt-1 text-sm leading-snug text-slate-400">
+                  <Glossed text={a.when} />
+                </p>
               </li>
             ))}
           </ul>

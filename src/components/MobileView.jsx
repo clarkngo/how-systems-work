@@ -9,6 +9,7 @@ import DrillPanel from './DrillPanel';
 import LearnPanel from './LearnPanel';
 import { MAX_GUESSES } from '../lib/drills';
 import { computeImpact, STATUS } from '../lib/breakage';
+import Glossed from './Glossed';
 
 // Incoming and outgoing edges for one node, with the peer node's label.
 function connectionsFor(system, nodeId) {
@@ -125,7 +126,9 @@ function StepBar({ system, activeStep, onStepChange, breakMode, down, stepStatus
                 </span>
               )}
             </div>
-            <p className="mt-0.5 text-slate-400">{step.text}</p>
+            <p className="mt-0.5 text-slate-400">
+              <Glossed text={step.text} />
+            </p>
           </>
         ) : (
           <p className="text-slate-500">Tap a step to trace it, or tap a component for details.</p>
@@ -157,7 +160,9 @@ function ComponentList({ system, breakMode, down, stepStatus, onToggleDown, onRe
     <div className="h-full space-y-3 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <section>
         <h2 className="text-base font-semibold text-slate-100">{system.title}</h2>
-        <p className="mt-1 text-sm leading-relaxed text-slate-400">{system.summary}</p>
+        <p className="mt-1 text-sm leading-relaxed text-slate-400">
+          <Glossed text={system.summary} />
+        </p>
       </section>
       {drill?.drill && (
         <DrillPanel system={system} drill={drill.drill} stats={drill.stats} totalSystems={drill.totalSystems} onNext={drill.start} onStop={drill.stop} />
