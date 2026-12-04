@@ -7,6 +7,7 @@ import BreakPanel from './BreakPanel';
 import { PlayControls, StepProgress } from './Autoplay';
 import DrillPanel from './DrillPanel';
 import LearnPanel from './LearnPanel';
+import BuildPanel from './BuildPanel';
 import { MAX_GUESSES } from '../lib/drills';
 import { computeImpact, STATUS } from '../lib/breakage';
 import Glossed from './Glossed';
@@ -105,7 +106,7 @@ function StepBar({ system, activeStep, onStepChange, breakMode, down, stepStatus
     }`;
 
   return (
-    <div className="border-t border-slate-800 bg-slate-950 pb-[env(safe-area-inset-bottom)]">
+    <div data-tour="steps" className="border-t border-slate-800 bg-slate-950 pb-[env(safe-area-inset-bottom)]">
       <StepProgress autoplay={autoplay} stepKey={activeStep} className="rounded-none" />
       <div className="px-4 pt-3 text-xs leading-relaxed">
         {drill?.drill && !step ? (
@@ -187,7 +188,7 @@ function ComponentList({ system, breakMode, down, stepStatus, onToggleDown, onRe
   );
 }
 
-export default function MobileView({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, eliminated, pickTitle, autoplay, focusNode, onFocusNode, learn }) {
+export default function MobileView({ system, activeStep, onStepChange, breakMode, down, onToggleDown, onRestore, drill, eliminated, pickTitle, autoplay, focusNode, onFocusNode, learn, build }) {
   const impact = useMemo(() => computeImpact(system, down), [system, down]);
   const stepStatus = drill?.drill ? drill.drill.symptoms : impact.stepStatus;
   const breakProps = { breakMode, down, stepStatus, onToggleDown, onRestore, drill, autoplay };
@@ -225,12 +226,17 @@ export default function MobileView({ system, activeStep, onStepChange, breakMode
               eliminated={eliminated}
               pickTitle={pickTitle}
               learn={learn}
+              build={build?.stage}
             />
           </div>
           {learn ? (
             // Learn replaces the step bar: the walkthrough would light up components not met yet.
             <div className="max-h-[50dvh] overflow-y-auto overscroll-contain border-t border-slate-800 bg-slate-950 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <LearnPanel system={system} learn={learn} onStop={learn.stop} onDrill={learn.drill} compact />
+            </div>
+          ) : build ? (
+            <div className="max-h-[50dvh] overflow-y-auto overscroll-contain border-t border-slate-800 bg-slate-950 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <BuildPanel system={system} build={build} compact />
             </div>
           ) : (
             <StepBar system={system} activeStep={activeStep} onStepChange={onStepChange} {...breakProps} />

@@ -1,10 +1,13 @@
 import { useMemo, useRef } from 'react';
-import { ArrowRight, CheckCircle2, GraduationCap, PlayCircle, Siren } from 'lucide-react';
+import { ArrowRight, BarChart3, CheckCircle2, GraduationCap, Hammer, PlayCircle, Repeat, Route, Siren } from 'lucide-react';
 import SectionNav from './SectionNav';
 import { LAYERS } from '../lib/layers';
 import { loadProgress } from '../lib/learn';
 import { PARTS } from '../lib/parts';
 import { TECH } from '../lib/tech';
+import { PATTERNS } from '../lib/patterns';
+import { PATH_SYSTEMS } from '../lib/path';
+import { BUILDUPS } from '../lib/buildup';
 
 // Systems newcomers already use every day, in the order to meet them.
 const STARTERS = [
@@ -42,10 +45,11 @@ const SECTIONS = [
   { id: 'parts', label: 'Five kinds of parts' },
   { id: 'start-here', label: 'Start here' },
   { id: 'ways', label: 'Ways to explore' },
+  { id: 'patterns', label: 'Patterns' },
   { id: 'all-systems', label: 'All systems' },
 ];
 
-export default function Welcome({ systems, index, onLearn, onOpen }) {
+export default function Welcome({ systems, index, onLearn, onBuild, onOpen }) {
   const scrollRef = useRef(null);
   const progress = useMemo(loadProgress, []);
   const sizes = useMemo(() => new Map((index ?? []).map((s) => [s.id, { parts: s.nodes.length, steps: s.steps.length }])), [index]);
@@ -53,6 +57,7 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
   const byId = new Map(systems.map((s) => [s.id, s]));
   const starters = STARTERS.filter((s) => byId.get(s.id)?.file);
   const next = starters.find((s) => learnedIn(s.id) < (sizes.get(s.id)?.parts ?? Infinity)) ?? starters[0];
+  const hasProgress = Object.values(progress).some((ids) => ids.length);
 
   const categories = useMemo(() => {
     const groups = new Map();
@@ -92,9 +97,19 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
             >
               Or browse all {systems.filter((s) => s.file).length} systems
             </button>
+            <a href="#/path" className="flex items-center gap-1 text-sm text-sky-400 hover:text-sky-300">
+              <Route size={14} />
+              The learning path
+            </a>
             <a href="#/glossary" className="text-sm text-sky-400 hover:text-sky-300">
               Stuck on a word? Glossary
             </a>
+            {hasProgress && (
+              <a href="#/progress" className="flex items-center gap-1 text-sm text-sky-400 hover:text-sky-300">
+                <BarChart3 size={14} />
+                My progress
+              </a>
+            )}
           </div>
           <div className="mt-8">
             <SectionNav sections={SECTIONS} scrollRef={scrollRef} />
@@ -136,16 +151,23 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
         {/* Starter path */}
         <section id="start-here" className="scroll-mt-4">
           <h3 className="text-lg font-semibold text-slate-100">Start here</h3>
-          <p className="mt-1 text-sm text-slate-400">Four systems you already use, in order. Each opens in Learn mode.</p>
+          <p className="mt-1 text-sm text-slate-400">
+            Four systems you already use, in order. Each opens in Learn mode, or press{' '}
+            <span className="text-amber-300">Build it up</span> to watch it grow from one server to the real design. They begin the{' '}
+            <a href="#/path" className="text-sky-400 hover:text-sky-300">
+              {PATH_SYSTEMS.length}-system learning path
+            </a>
+            .
+          </p>
           <ol className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {starters.map((s, i) => {
               const size = sizes.get(s.id);
               return (
-                <li key={s.id}>
+                <li key={s.id} className="flex flex-col gap-1.5">
                   <button
                     type="button"
                     onClick={() => onLearn(s.id)}
-                    className={`group flex h-full w-full flex-col rounded-xl border bg-slate-900 p-4 text-left hover:border-emerald-500/60 ${
+                    className={`group flex w-full flex-1 flex-col rounded-xl border bg-slate-900 p-4 text-left hover:border-emerald-500/60 ${
                       s.id === next?.id ? 'border-emerald-500/40' : 'border-slate-800'
                     }`}
                   >
@@ -160,6 +182,12 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
                       <ArrowRight size={14} className="text-emerald-400 transition-transform group-hover:translate-x-0.5" />
                     </span>
                   </button>
+                  {BUILDUPS[s.id] && (
+                    <button type="button" onClick={() => onBuild(s.id)} className="flex items-center gap-1 self-start px-1 text-xs text-amber-300 hover:text-amber-200">
+                      <Hammer size={12} />
+                      Build it up in {BUILDUPS[s.id].length} stages
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -189,6 +217,24 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
           <p className="mt-3 text-xs text-slate-500">
             The buttons are at the top of every system. Press <kbd className="rounded border border-slate-700 px-1 font-mono">?</kbd> for keyboard shortcuts.
           </p>
+        </section>
+
+        {/* Patterns */}
+        <section id="patterns" className="scroll-mt-4">
+          <h3 className="text-lg font-semibold text-slate-100">Ideas that repeat</h3>
+          <p className="mt-1 text-sm text-slate-400">
+            The same few designs show up again and again. Learn one and you'll start to spot it in every system.
+          </p>
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {PATTERNS.map((p) => (
+              <li key={p.id}>
+                <a href={`#/pattern/${p.id}`} className="flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1.5 text-sm text-slate-200 ring-1 ring-slate-700 hover:ring-violet-500/60">
+                  <Repeat size={12} className="text-violet-300" />
+                  {p.name}
+                </a>
+              </li>
+            ))}
+          </ul>
         </section>
 
         {/* Technologies */}

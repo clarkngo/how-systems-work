@@ -105,7 +105,27 @@ function styleLearnEdge(edge, styled, learn) {
   return { ...styled, animated: true, label: learn.quiz ? undefined : edge.data.payload };
 }
 
-export default function SystemCanvas({ system, activeStep, compact = false, onNodeSelect, breakMode = false, down, onToggleDown, eliminated, pickTitle, focusNode, onFocusNode, learn }) {
+// Build it up: a stand-in connection between two parts whose real path isn't built yet.
+// Its sides are picked from where the two cards sit.
+function shortcutEdge(shortcut, i, layout, flows) {
+  const at = (id) => layout.nodes.find((n) => n.id === id)?.position ?? { x: 0, y: 0 };
+  const [a, b] = [at(shortcut.source), at(shortcut.target)];
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const [sourceHandle, targetHandle] = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? ['r', 'l'] : ['l', 'r']) : dy >= 0 ? ['b', 't'] : ['t', 'b'];
+  const edge = { id: `shortcut-${i}`, source: shortcut.source, target: shortcut.target, sourceHandle, targetHandle, data: { flow: Object.keys(flows)[0], payload: shortcut.payload, steps: [] } };
+  const styled = styleEdge(edge, flows, null);
+  return { ...styled, animated: true, label: shortcut.payload, style: { ...styled.style, strokeDasharray: '6 5', stroke: 'var(--color-slate-400)' }, markerEnd: { ...styled.markerEnd, color: 'var(--color-slate-400)' } };
+}
+
+// Build it up: only the parts added so far; connections to the newest parts are labelled.
+function styleBuildEdge(edge, styled, build) {
+  if (!build.visible.has(edge.source) || !build.visible.has(edge.target)) return { ...styled, hidden: true };
+  const fresh = build.added.has(edge.source) || build.added.has(edge.target);
+  return { ...styled, animated: true, label: fresh ? edge.data.payload : undefined, style: { ...styled.style, opacity: fresh ? 1 : 0.55 } };
+}
+
+export default function SystemCanvas({ system, activeStep, compact = false, onNodeSelect, breakMode = false, down, onToggleDown, eliminated, pickTitle, focusNode, onFocusNode, learn, build }) {
   const theme = useTheme();
   const layout = useMemo(() => (compact ? toMobileLayout(system) : toDesktopLayout(system)), [system, compact]);
 
@@ -128,30 +148,34 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
 
   // A link opened (or changed) while this canvas is up expands that card.
   // (Learn mode opens only the component being studied, so it leaves this set alone.)
+  // (Build it up starts each stage with every card closed; a click still opens one.)
   const learnOn = learn != null;
+  const buildIndex = build ? build.index : null;
   useEffect(() => {
-    if (!learnOn && !compact && focusNode && system.nodes.some((n) => n.id === focusNode)) {
+    if (!learnOn && buildIndex == null && !compact && focusNode && system.nodes.some((n) => n.id === focusNode)) {
       setExpanded((prev) => (prev.has(focusNode) ? prev : new Set(prev).add(focusNode)));
     }
-  }, [compact, focusNode, system.nodes, learnOn]);
+  }, [compact, focusNode, system.nodes, learnOn, buildIndex]);
+  useEffect(() => {
+    if (buildIndex != null) setExpanded(new Set());
+  }, [buildIndex]);
 
   // Local state so users can drag nodes; the parent remounts this per system/layout via `key`.
   const [nodes, , onNodesChange] = useNodesState(layout.nodes);
 
   const { edgeStatus } = useMemo(() => computeImpact(system, down), [system, down]);
 
-  const edges = useMemo(
-    () =>
-      layout.edges.map((e) => {
-        const styled = styleEdge(e, system.flows, learn ? null : activeStep, edgeStatus.get(e.id));
-        return learn ? styleLearnEdge(e, styled, learn) : styled;
-      }),
-    [layout, system.flows, activeStep, edgeStatus, learn],
-  );
+  const edges = useMemo(() => {
+    const styledEdges = layout.edges.map((e) => {
+      const styled = styleEdge(e, system.flows, learn || build ? null : activeStep, edgeStatus.get(e.id));
+      return learn ? styleLearnEdge(e, styled, learn) : build ? styleBuildEdge(e, styled, build) : styled;
+    });
+    return build ? [...styledEdges, ...build.shortcuts.map((sc, i) => shortcutEdge(sc, i, layout, system.flows))] : styledEdges;
+  }, [layout, system.flows, activeStep, edgeStatus, learn, build]);
 
   const displayNodes = useMemo(() => {
     const involved =
-      activeStep == null
+      activeStep == null || build
         ? null
         : new Set(system.edges.filter((e) => e.data.steps?.includes(activeStep)).flatMap((e) => [e.source, e.target]));
     const order = [...expanded];
@@ -170,6 +194,7 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
       const open = !compact && expanded.has(n.id);
       return {
         ...n,
+        hidden: build ? !build.visible.has(n.id) : false,
         // Expanded cards float over compact ones; among them the most recently opened is
         // on top, and cards in the selected step sit above dimmed ones.
         zIndex: open ? 10 + order.indexOf(n.id) + (involved && !involved.has(n.id) ? 0 : 100) : 0,
@@ -181,11 +206,12 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
           down: down?.has(n.id) ?? false,
           eliminated: eliminated?.has(n.id) ?? false,
           pickTitle,
+          buildState: build?.added.has(n.id) ? 'new' : null,
           onCollapse: open ? () => toggleExpanded(n.id) : undefined,
         },
       };
     });
-  }, [nodes, system.edges, activeStep, compact, expanded, toggleExpanded, breakMode, down, eliminated, pickTitle, learn]);
+  }, [nodes, system.edges, activeStep, compact, expanded, toggleExpanded, breakMode, down, eliminated, pickTitle, learn, build]);
 
   // In Break it mode a click/Enter takes the component down (or brings it back) instead.
   const openNode = (id) => {
@@ -233,7 +259,13 @@ export default function SystemCanvas({ system, activeStep, compact = false, onNo
       proOptions={{ hideAttribution: true }}
     >
       <FitViewShortcut padding={compact ? 0.14 : 0.15} />
-      {learn ? <FitLearned ids={[...learn.visible, ...learn.frontier]} /> : <FocusOnNode id={focusNode} />}
+      {learn ? (
+        <FitLearned ids={[...learn.visible, ...learn.frontier]} />
+      ) : build ? (
+        <FitLearned ids={[...build.visible]} />
+      ) : (
+        <FocusOnNode id={focusNode} />
+      )}
       <Background gap={24} color="var(--color-slate-800)" />
       <Controls showInteractive={false} showZoom={!compact} />
       {!compact && (

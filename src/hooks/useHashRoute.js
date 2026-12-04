@@ -8,9 +8,11 @@ import { useEffect, useState } from 'react';
 //   #/part/storage               a kind of part, across all systems
 //   #/tech/kafka                 a technology: how it works, where it's used, alternatives
 //   #/glossary/idempotent        the glossary, optionally opened at one term
+//   #/pattern/cache              a design that repeats across systems (#/pattern lists them)
+//   #/path, #/progress           the learning path, and what you've done so far
 export function parseHash(hash) {
   const [id = '', ...rest] = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
-  const route = { id, step: null, node: null, part: id === 'part' ? rest[0] ?? null : null, tech: id === 'tech' ? rest[0] ?? null : null, term: id === 'glossary' ? rest[0] ?? null : null };
+  const route = { id, step: null, node: null, part: id === 'part' ? rest[0] ?? null : null, tech: id === 'tech' ? rest[0] ?? null : null, term: id === 'glossary' ? rest[0] ?? null : null, pattern: id === 'pattern' ? rest[0] ?? null : null };
   for (let i = 0; i < rest.length - 1; i += 2) {
     if (rest[i] === 'step' && /^\d+$/.test(rest[i + 1])) route.step = Number(rest[i + 1]);
     if (rest[i] === 'node' && rest[i + 1]) route.node = rest[i + 1];
