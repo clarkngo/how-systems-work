@@ -18,8 +18,8 @@ const index = systems
       category: entry.category,
       description: entry.description,
       nodes: sys.nodes.map((n) => ({ id: n.id, label: n.data.label, layer: n.data.layer, tech: n.data.tech, job: n.data.responsibilities?.[0] ?? '' })),
-      // [source, target] node ids, for which kinds of part talk to which.
-      links: sys.edges.map((e) => [e.source, e.target]),
+      // [source, target, payload]: which kinds of part talk to which, and what they send.
+      links: sys.edges.map((e) => [e.source, e.target, e.data.payload]),
       steps: sys.walkthrough.map((w) => ({ step: w.step, title: w.title })),
     };
   });

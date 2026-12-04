@@ -3,6 +3,8 @@ import { useCatalog, useSearchIndex, useSystem } from './hooks/useSystems';
 import SearchPalette from './components/SearchPalette';
 import Welcome from './components/Welcome';
 import PartPage from './components/PartPage';
+import TechPage from './components/TechPage';
+import { techById } from './lib/tech';
 import { LAYERS } from './lib/layers';
 import { useHashRoute, replaceHash } from './hooks/useHashRoute';
 import { setTheme, useTheme } from './hooks/useTheme';
@@ -30,11 +32,13 @@ export default function App() {
   const isMobile = useIsMobile();
 
   const available = catalog.data?.systems.filter((s) => s.file) ?? [];
-  // Pages that aren't a system: the welcome page (#/ or no hash, i.e. a first visit) and
-  // one page per kind of part (#/part/storage). An unknown kind falls back to the welcome page.
-  const onPage = route.id === '' || route.id === 'part';
+  // Pages that aren't a system: the welcome page (#/ or no hash, i.e. a first visit), one
+  // page per kind of part (#/part/storage) and per technology (#/tech/kafka). An unknown
+  // kind or technology falls back to the welcome page.
+  const onPage = ['', 'part', 'tech'].includes(route.id);
   const partLayer = route.id === 'part' && LAYERS[route.part] ? route.part : null;
-  const home = onPage && !partLayer;
+  const techId = route.id === 'tech' && techById[route.tech] ? route.tech : null;
+  const home = onPage && !partLayer && !techId;
   const entry = onPage ? null : available.find((s) => s.id === route.id) ?? available[0];
   const system = useSystem(entry?.file);
   // The system data on screen belongs to the current entry (not still the previous one loading out).
@@ -277,7 +281,7 @@ export default function App() {
             <span className="hidden lg:inline">Search</span>
             <kbd className="hidden font-mono text-[10px] text-slate-500 lg:inline">⌘K</kbd>
           </button>
-          {/* Modes act on a system, so the welcome and part pages leave them out. */}
+          {/* Modes act on a system, so the other pages leave them out. */}
           {!onPage && (
             <>
               <button
@@ -355,7 +359,13 @@ export default function App() {
         </div>
       </header>
 
-      {partLayer ? (
+      {techId ? (
+        catalog.data ? (
+          <TechPage techId={techId} index={searchIndex.data} systems={catalog.data.systems} onLearn={(id) => openSystem(id, true)} />
+        ) : (
+          <Message>Loading…</Message>
+        )
+      ) : partLayer ? (
         <PartPage layer={partLayer} index={searchIndex.data} onSearch={searchFor} />
       ) : home ? (
         catalog.data ? (

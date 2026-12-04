@@ -4,6 +4,7 @@ import SectionNav from './SectionNav';
 import { LAYERS } from '../lib/layers';
 import { loadProgress } from '../lib/learn';
 import { PARTS } from '../lib/parts';
+import { TECH } from '../lib/tech';
 
 // Systems newcomers already use every day, in the order to meet them.
 const STARTERS = [
@@ -185,6 +186,23 @@ export default function Welcome({ systems, index, onLearn, onOpen }) {
           <p className="mt-3 text-xs text-slate-500">
             The buttons are at the top of every system. Press <kbd className="rounded border border-slate-700 px-1 font-mono">?</kbd> for keyboard shortcuts.
           </p>
+        </section>
+
+        {/* Technologies */}
+        <section>
+          <h3 className="text-lg font-semibold text-slate-100">Heard of Kafka or Redis?</h3>
+          <p className="mt-1 text-sm text-slate-400">
+            See what a technology is for, how it works inside, where it's used here, and what you could pick instead.
+          </p>
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {TECH.map((t) => (
+              <li key={t.id}>
+                <a href={`#/tech/${t.id}`} className="block rounded-full bg-slate-900 px-3 py-1.5 text-sm text-slate-200 ring-1 ring-slate-700 hover:ring-sky-500/60">
+                  {t.name}
+                </a>
+              </li>
+            ))}
+          </ul>
         </section>
 
         {/* Everything */}
