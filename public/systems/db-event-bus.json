@@ -1,0 +1,289 @@
+{
+  "schemaVersion": 1,
+  "id": "db-event-bus",
+  "title": "Database-Backed Event Bus",
+  "summary": "Before Kafka, many large sites built their event bus inside the database they already trusted. A service writes its business change and an event row in the same transaction, so an event can never be lost or invented. Consumers poll the event table, process batches, and say per event: done, retry later, or give up. It is slower than a log-based queue and promises no order, but it is simple and guaranteed to deliver at least once. That is why the pattern lives on today as the transactional outbox.",
+  "flows": {
+    "write": { "label": "Write in one transaction", "color": "#fbbf24" },
+    "deliver": { "label": "Poll & deliver", "color": "#38bdf8" },
+    "retry": { "label": "Retry & delay", "color": "#f87171", "animated": false }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "A seller lists an item", "text": "The listing service gets a new listing and opens a single database transaction." },
+    { "step": 2, "title": "Write the change and the event together", "text": "In that one transaction it inserts the listing into the items table and an ITEM.NEW row into the event table, then commits. Either both rows exist or neither does, so no event is ever lost." },
+    { "step": 3, "title": "Consumers poll", "text": "The search indexer subscribed to ITEM.NEW. Its poller threads ask the event table every few hundred milliseconds for events after the last one they finished, up to 100 at a time." },
+    { "step": 4, "title": "Deliver a batch", "text": "The poller hands the batch to the consumer's event processor, which is just a callback with the business logic, here 'add this listing to the search index'." },
+    { "step": 5, "title": "Mark each event done", "text": "For each event the processor reports success. The poller records it as processed and moves its position forward." },
+    { "step": 6, "title": "Retry later", "text": "If the search cluster is down, the processor asks to retry that event in 60 seconds, with a note about why. The event is redelivered no earlier than that, along with the note." },
+    { "step": 7, "title": "Give up on a bad event", "text": "An event that can never succeed, such as one for a listing that was deleted, is abandoned and logged so a person can look at it, instead of blocking the others." },
+    { "step": 8, "title": "Events that wait", "text": "Some events are meant for later: 'close this claim if the buyer has not replied in 3 days'. The producer writes it with an available-at time, and pollers ignore it until then." }
+  ],
+  "nodes": [
+    {
+      "id": "producer",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Producer Service",
+        "layer": "processing",
+        "criticality": "critical",
+        "tech": ["Java / data access layer", "Stored procedure"],
+        "io": {
+          "input": [{ "name": "Business request", "type": "Create listing { title, price, … }" }],
+          "output": [{ "name": "Transaction", "type": "INSERT items + INSERT event, COMMIT" }]
+        },
+        "responsibilities": [
+          "Writes the business change and its event in one transaction: the transactional outbox.",
+          "Names the event type, such as ITEM.NEW or ITEM.PRICE_CHANGED, and keeps the payload small.",
+          "Never publishes an event for a change that rolled back."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Event written in a separate transaction",
+            "impact": "If the service dies between the two writes, the event is lost and the search index never hears of the listing.",
+            "mitigation": "Always use the same transaction; treat a separate insert as best-effort only."
+          },
+          {
+            "scenario": "Payload too big",
+            "impact": "The insert fails (a limit like 16 KB) and the whole transaction rolls back.",
+            "mitigation": "Put ids in the event and let consumers read the details."
+          }
+        ]
+      }
+    },
+    {
+      "id": "business",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 0 },
+      "data": {
+        "label": "Business Tables",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Oracle / Postgres"],
+        "io": {
+          "input": [{ "name": "Write", "type": "INSERT INTO items …" }],
+          "output": [{ "name": "Rows", "type": "The data consumers read for details" }]
+        },
+        "responsibilities": [
+          "Holds the real data: listings, orders, users.",
+          "Shares a database, and so a transaction, with the event table.",
+          "Is read by consumers that need more than the event's ids."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Triggers write events automatically",
+            "impact": "Hidden coupling: every schema change risks the event stream.",
+            "mitigation": "Write events explicitly in code; avoid triggers and views as producers."
+          },
+          {
+            "scenario": "Database overloaded by consumers reading details",
+            "impact": "The main site slows down.",
+            "mitigation": "Consumers read from replicas, or the event carries what they need."
+          }
+        ]
+      }
+    },
+    {
+      "id": "event-table",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Event Table",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Table per event type", "Increasing event id"],
+        "io": {
+          "input": [{ "name": "Event row", "type": "{ eventId, type, payload, availableAt }" }],
+          "output": [{ "name": "Batch", "type": "Events with id > cursor and availableAt ≤ now" }]
+        },
+        "responsibilities": [
+          "Stores each event with an increasing id that consumers use as their position.",
+          "Keeps events until every subscriber has processed them, so delivery is guaranteed.",
+          "Supports delayed events with an available-at time."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Table grows without limit",
+            "impact": "Polling queries get slower for everyone.",
+            "mitigation": "Purge events every consumer has finished; partition by time."
+          },
+          {
+            "scenario": "Ids committed out of order",
+            "impact": "A poller skips an event that commits late with a lower id.",
+            "mitigation": "Read slightly behind the newest id, or track gaps and recheck them."
+          }
+        ]
+      }
+    },
+    {
+      "id": "registry",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "label": "Subscription Registry",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["Config table"],
+        "io": {
+          "input": [{ "name": "Register", "type": "{ consumer, eventTypes[], pollInterval }" }],
+          "output": [{ "name": "Cursors", "type": "Last processed id per consumer and type" }]
+        },
+        "responsibilities": [
+          "Records which consumer wants which event types.",
+          "Stores each consumer's position, so a restart resumes where it stopped.",
+          "Lets operators pause or reset a consumer."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Cursor reset by mistake",
+            "impact": "Days of events are processed again.",
+            "mitigation": "Consumers must be idempotent; audit changes to cursors."
+          },
+          {
+            "scenario": "Consumer subscribed to too much",
+            "impact": "It receives every event of the type (no filtering) and wastes work.",
+            "mitigation": "Split event types more finely; filter early in the processor."
+          }
+        ]
+      }
+    },
+    {
+      "id": "poller",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Consumer Poller",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Thread pool", "Polling loop"],
+        "io": {
+          "input": [{ "name": "Batch", "type": "Up to 100 events" }],
+          "output": [{ "name": "Status", "type": "done / retry at T / abandoned, per event" }]
+        },
+        "responsibilities": [
+          "Each thread loops forever: poll, fetch, dispatch, mark processed.",
+          "Redelivers retried events no earlier than they asked for.",
+          "Spreads work across many machines by splitting the event id range."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Poller crashes mid-batch",
+            "impact": "Some events in the batch are delivered again.",
+            "mitigation": "At-least-once by design: processors must handle duplicates."
+          },
+          {
+            "scenario": "Polling too often",
+            "impact": "Thousands of empty queries load the database.",
+            "mitigation": "Back off when batches come back empty; tune the interval per type."
+          }
+        ]
+      }
+    },
+    {
+      "id": "processor",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Event Processor",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Consumer callback"],
+        "io": {
+          "input": [{ "name": "Events", "type": "processEvents(batch)" }],
+          "output": [{ "name": "Work", "type": "Update search, send email, start a timer…" }]
+        },
+        "responsibilities": [
+          "Holds the business logic for one consumer.",
+          "Returns a status for every event: success, retry later (with a reason), or abandon.",
+          "Is idempotent, because the same event may arrive twice and in any order."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Not idempotent",
+            "impact": "A duplicate ORDER.PAID sends the buyer two receipts.",
+            "mitigation": "Record processed event ids, or make the work safe to repeat."
+          },
+          {
+            "scenario": "Assumes order",
+            "impact": "PRICE_CHANGED processed before ITEM.NEW fails or loses data.",
+            "mitigation": "Read the current state from the source table instead of trusting event order."
+          }
+        ]
+      }
+    },
+    {
+      "id": "retry",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 480 },
+      "data": {
+        "label": "Retry & Abandoned Events",
+        "layer": "storage",
+        "criticality": "async",
+        "tech": ["Retry table", "Alerting"],
+        "io": {
+          "input": [{ "name": "Retry", "type": "{ eventId, retryIn: 60s, reason }" }],
+          "output": [{ "name": "Redelivery", "type": "Event + reason, no earlier than asked" }]
+        },
+        "responsibilities": [
+          "Holds events waiting to be retried, with the processor's note about why.",
+          "Keeps abandoned events for people to inspect and replay.",
+          "Alerts when the retry backlog grows."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Retrying forever",
+            "impact": "A broken event wastes work on every poll.",
+            "mitigation": "Cap the attempts, then abandon with a reason."
+          },
+          {
+            "scenario": "Downstream outage",
+            "impact": "Huge retry backlog that floods the service when it recovers.",
+            "mitigation": "Increase the wait between retries and redeliver in limited batches."
+          }
+        ]
+      }
+    },
+    {
+      "id": "downstream",
+      "type": "systemNode",
+      "position": { "x": 1520, "y": 240 },
+      "data": {
+        "label": "Downstream Systems",
+        "layer": "external",
+        "criticality": "async",
+        "tech": ["Search index", "Email", "Billing"],
+        "io": {
+          "input": [{ "name": "Updates", "type": "Index listing, send email, bill seller" }],
+          "output": [{ "name": "Result", "type": "OK or error" }]
+        },
+        "responsibilities": [
+          "Are the systems that react to events, each through its own consumer.",
+          "Can be down without blocking the producer, because the work waits in the table.",
+          "See changes seconds later, not instantly."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Needs to react in under a second",
+            "impact": "Polling cannot deliver that fast.",
+            "mitigation": "Use a log-based queue for real-time paths."
+          },
+          {
+            "scenario": "Delivery delay grows",
+            "impact": "Search shows new listings minutes late.",
+            "mitigation": "Monitor the age of the oldest unprocessed event per consumer."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-producer-business", "source": "producer", "sourceHandle": "t", "target": "business", "targetHandle": "l", "data": { "flow": "write", "payload": "INSERT items (same transaction)", "steps": [1, 2] } },
+    { "id": "e-producer-events", "source": "producer", "sourceHandle": "r", "target": "event-table", "targetHandle": "l", "data": { "flow": "write", "payload": "INSERT ITEM.NEW, COMMIT", "steps": [2, 8] } },
+    { "id": "e-poller-events", "source": "poller", "sourceHandle": "l", "target": "event-table", "targetHandle": "r", "data": { "flow": "deliver", "payload": "events after id 9,120 ⇄ batch of 100", "steps": [3], "bidirectional": true } },
+    { "id": "e-poller-registry", "source": "poller", "sourceHandle": "t", "target": "registry", "targetHandle": "b", "data": { "flow": "deliver", "payload": "read and advance cursor", "steps": [3, 5], "bidirectional": true } },
+    { "id": "e-poller-processor", "source": "poller", "sourceHandle": "r", "target": "processor", "targetHandle": "l", "data": { "flow": "deliver", "payload": "processEvents(batch) ⇄ statuses", "steps": [4, 5], "bidirectional": true } },
+    { "id": "e-processor-downstream", "source": "processor", "sourceHandle": "r", "target": "downstream", "targetHandle": "l", "data": { "flow": "deliver", "payload": "index the listing", "steps": [4, 6] } },
+    { "id": "e-processor-retry", "source": "processor", "sourceHandle": "b", "target": "retry", "targetHandle": "t", "data": { "flow": "retry", "payload": "retry in 60s / abandon", "steps": [6, 7] } },
+    { "id": "e-retry-poller", "source": "retry", "sourceHandle": "l", "target": "poller", "targetHandle": "b", "data": { "flow": "retry", "payload": "redeliver with reason", "steps": [6] } }
+  ]
+}
