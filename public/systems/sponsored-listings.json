@@ -1,0 +1,296 @@
+{
+  "schemaVersion": 1,
+  "id": "sponsored-listings",
+  "title": "Sponsored Listings Ads",
+  "summary": "A marketplace sells ad space on its own pages: sellers pay to have their listings shown higher in search and on item pages. Unlike most ad networks, the marketplace also owns the checkout, so it can charge only when an ad leads to a sale. That makes the hard part not showing the ad but proving it worked: every click is tracked, cleaned of bots, and joined to purchases days later before any money changes hands.",
+  "flows": {
+    "setup": { "label": "Campaign setup", "color": "#fbbf24", "animated": false },
+    "serving": { "label": "Ad serving", "color": "#38bdf8" },
+    "tracking": { "label": "Tracking events", "color": "#a78bfa" },
+    "money": { "label": "Attribution & charging", "color": "#34d399" }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "Seller promotes a listing", "text": "A seller selling running shoes creates a campaign. They choose pay-per-sale with a 5% ad rate (pay only when it sells) or pay-per-click with a bid and a daily budget." },
+    { "step": 2, "title": "Update the ad index", "text": "The campaign service publishes the change as an event. Within minutes the listing is marked as promoted, with its ad rate, in the same index that search uses." },
+    { "step": 3, "title": "Buyer searches", "text": "A buyer searches 'red running shoes'. The search results page asks the ad server to fill its sponsored slots, for example two at the top and one every few rows after that." },
+    { "step": 4, "title": "Pick the ads", "text": "The ad server only considers listings that are relevant enough to the search. It then ranks them by expected revenue: chance of a sale × price × ad rate. Sellers below the quality standard are blocked. Each ad comes back with a signed tracking token." },
+    { "step": 5, "title": "Track views and clicks", "text": "The page reports which ads were seen and clicked, with their tokens. The tracking collector checks the token, filters bots and duplicates, and puts clean events on the stream." },
+    { "step": 6, "title": "Buyer purchases", "text": "Four days later the buyer buys the shoes. Attribution looks for a click on that ad in the last 30 days. Only a click that opened the item page counts. Adding to a watchlist or cart gives no credit until a purchase actually happens." },
+    { "step": 7, "title": "Charge the seller", "text": "For pay-per-sale, the fee is the sale price × the ad rate at click time: $80 × 5% = $4. Pay-per-click charges each valid click until the daily budget runs out. The fee goes to billing." },
+    { "step": 8, "title": "Report and reconcile", "text": "The seller's dashboard shows impressions, clicks, sales and ad fees within minutes. A nightly batch job recomputes the same numbers from all the data, removing late-detected bots, returns and cancellations, and corrects the real-time totals." }
+  ],
+  "nodes": [
+    {
+      "id": "seller",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 0 },
+      "data": {
+        "label": "Seller Campaign Console",
+        "layer": "client",
+        "criticality": "degradable",
+        "tech": ["Web app", "Bulk upload", "Rules engine"],
+        "io": {
+          "input": [{ "name": "Performance", "type": "{ impressions, clicks, sold, adFees, ctr }" }],
+          "output": [{ "name": "Campaign", "type": "{ listings[], model: sale|click, adRate | bid, dailyBudget }" }]
+        },
+        "responsibilities": [
+          "Lets sellers create campaigns one by one, by file upload, or with rules ('promote everything in Shoes at 6%').",
+          "Suggests an ad rate or bid based on what similar listings pay.",
+          "Shows how each campaign performs so the seller can adjust."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Bulk upload with a typo (50% instead of 5%)",
+            "impact": "The seller pays ten times more than intended on every sale.",
+            "mitigation": "Range checks and a confirmation for unusually high rates; preview the fee on an example sale."
+          },
+          {
+            "scenario": "Console is down",
+            "impact": "Sellers cannot change campaigns.",
+            "mitigation": "Running campaigns keep serving; only edits wait."
+          }
+        ]
+      }
+    },
+    {
+      "id": "campaigns",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 0 },
+      "data": {
+        "label": "Campaign Service",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Java service", "Relational DB", "Kafka"],
+        "io": {
+          "input": [{ "name": "Campaign change", "type": "create / pause / change rate" }],
+          "output": [{ "name": "Event", "type": "AD.UPDATED { listingId, adRate, status }" }]
+        },
+        "responsibilities": [
+          "Is the source of truth for campaigns, budgets and their state (draft, running, paused, ended).",
+          "Publishes every change as an event so search and ad serving can update.",
+          "Pauses pay-per-click campaigns when their daily budget is spent."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Change event lost",
+            "impact": "A paused ad keeps showing and the seller is charged for it.",
+            "mitigation": "Write the event in the same transaction as the change (outbox); periodic full sync to the index."
+          },
+          {
+            "scenario": "Budget counter lags behind clicks",
+            "impact": "Overspend past the daily budget.",
+            "mitigation": "Pace spend through the day; do not charge clicks beyond the budget."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ad-index",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Listing & Ad Index",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Search engine", "Elasticsearch / custom"],
+        "io": {
+          "input": [{ "name": "Updates", "type": "{ listingId, promoted, adRate }" }],
+          "output": [{ "name": "Candidates", "type": "Matching listings with relevance score + ad rate" }]
+        },
+        "responsibilities": [
+          "Stores the promoted flag and ad rate next to each listing, so one query finds relevant ads.",
+          "Answers 'which promoted listings match this search?' in milliseconds.",
+          "Drops listings that sold out or ended."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Index lags behind campaigns",
+            "impact": "New ads do not appear, or ended ones still do.",
+            "mitigation": "Monitor event lag; check campaign status again before charging."
+          },
+          {
+            "scenario": "Shard unavailable",
+            "impact": "Fewer ad candidates; lower revenue.",
+            "mitigation": "Replicas per shard; return the ads you have rather than none."
+          }
+        ]
+      }
+    },
+    {
+      "id": "buyer",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Buyer Pages",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["Search results", "Item page", "Apps"],
+        "io": {
+          "input": [{ "name": "Ads", "type": "[{ listingId, slot, trackingToken }]" }],
+          "output": [
+            { "name": "Ad request", "type": "{ query, page, slots[], userContext }" },
+            { "name": "Events", "type": "impression, click (with tracking token)" }
+          ]
+        },
+        "responsibilities": [
+          "Reserves fixed slots for sponsored listings and labels them as sponsored.",
+          "Reports an impression only when the ad was actually on screen.",
+          "Renders the page even if ads do not arrive in time."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Ad server slow",
+            "impact": "The whole search page waits.",
+            "mitigation": "Tight time limit; show organic results without ads if it is missed."
+          },
+          {
+            "scenario": "Too many ads",
+            "impact": "Buyers trust search less and buy less overall.",
+            "mitigation": "Cap the number of slots and require a minimum relevance for every ad."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ad-server",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Ad Server",
+        "layer": "gateway",
+        "criticality": "degradable",
+        "tech": ["Low-latency service", "ML ranking model"],
+        "io": {
+          "input": [{ "name": "Request", "type": "{ query, slots[], user }" }],
+          "output": [{ "name": "Ads", "type": "Ranked listings + signed tracking tokens" }]
+        },
+        "responsibilities": [
+          "Gets relevant promoted listings from the index and filters out blocked sellers.",
+          "Ranks by expected revenue (chance of sale × price × ad rate) without letting a high rate beat relevance.",
+          "Signs a tracking token per ad so clicks cannot be forged or replayed."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Ranking only by ad rate",
+            "impact": "Irrelevant ads at the top; buyers stop clicking.",
+            "mitigation": "Relevance threshold first, revenue ranking second; A/B test against buyer metrics."
+          },
+          {
+            "scenario": "Same seller fills every slot",
+            "impact": "Poor experience and complaints from other sellers.",
+            "mitigation": "Per-seller caps in each page."
+          }
+        ]
+      }
+    },
+    {
+      "id": "tracking",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 480 },
+      "data": {
+        "label": "Tracking Collector",
+        "layer": "gateway",
+        "criticality": "async",
+        "tech": ["Edge collectors", "Kafka", "Bot filter"],
+        "io": {
+          "input": [{ "name": "Raw events", "type": "{ token, type, ts, device, ip }" }],
+          "output": [{ "name": "Clean events", "type": "Valid impressions and clicks on the stream" }]
+        },
+        "responsibilities": [
+          "Decrypts and checks every tracking token.",
+          "Filters bots, crawlers and repeated clicks before anything is charged.",
+          "Gives each event one id so the same click is never counted twice."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Click fraud (a competitor clicks your ads)",
+            "impact": "Sellers pay for clicks that were never real buyers.",
+            "mitigation": "Bot and pattern detection; refund clicks found invalid later."
+          },
+          {
+            "scenario": "Collector outage",
+            "impact": "Clicks are lost, so real sales get no credit.",
+            "mitigation": "Clients buffer and retry; collectors write to a replicated log first."
+          }
+        ]
+      }
+    },
+    {
+      "id": "attribution",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 480 },
+      "data": {
+        "label": "Attribution & Charging",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Stream processor (Flink)", "Billing"],
+        "io": {
+          "input": [
+            { "name": "Clicks", "type": "Clean click events" },
+            { "name": "Orders", "type": "{ orderId, listingId, buyer, price, ts }" }
+          ],
+          "output": [{ "name": "Charge", "type": "{ sellerId, orderId, fee, reason }" }]
+        },
+        "responsibilities": [
+          "Joins each purchase to the last valid ad click by that buyer on that listing within 30 days.",
+          "Computes the fee from the ad rate at click time, not the current one.",
+          "Charges each order at most once, using the order id."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Order event arrives twice",
+            "impact": "The seller is charged twice.",
+            "mitigation": "Charge idempotently, keyed by order id."
+          },
+          {
+            "scenario": "Buyer returns the item",
+            "impact": "Seller paid a fee on a sale that did not stick.",
+            "mitigation": "Refund the fee when the order is cancelled or returned."
+          }
+        ]
+      }
+    },
+    {
+      "id": "reports",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Seller Reports",
+        "layer": "storage",
+        "criticality": "async",
+        "tech": ["ClickHouse", "Hadoop / Spark batch"],
+        "io": {
+          "input": [{ "name": "Facts", "type": "Impressions, clicks, charges" }],
+          "output": [{ "name": "Metrics", "type": "Per campaign and listing, by day" }]
+        },
+        "responsibilities": [
+          "Shows near-real-time numbers: impressions, clicks, sales, ad fees, CTR, conversion rate.",
+          "Recomputes the day in batch and corrects the real-time totals.",
+          "Keeps the history sellers need to compare campaigns."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Real-time and batch disagree",
+            "impact": "A seller sees their numbers change and loses trust.",
+            "mitigation": "Label recent figures as preliminary; explain corrections."
+          },
+          {
+            "scenario": "Report queries are slow",
+            "impact": "Dashboard times out for big sellers.",
+            "mitigation": "Pre-aggregate by day and campaign; column store."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-seller-campaigns", "source": "seller", "sourceHandle": "r", "target": "campaigns", "targetHandle": "l", "data": { "flow": "setup", "payload": "create campaign: 5% ad rate", "steps": [1] } },
+    { "id": "e-campaigns-index", "source": "campaigns", "sourceHandle": "r", "target": "ad-index", "targetHandle": "t", "data": { "flow": "setup", "payload": "AD.UPDATED event", "steps": [2] } },
+    { "id": "e-buyer-adserver", "source": "buyer", "sourceHandle": "r", "target": "ad-server", "targetHandle": "l", "data": { "flow": "serving", "payload": "fill 3 sponsored slots ⇄ ads + tokens", "steps": [3, 4], "bidirectional": true } },
+    { "id": "e-adserver-index", "source": "ad-server", "sourceHandle": "r", "target": "ad-index", "targetHandle": "l", "data": { "flow": "serving", "payload": "relevant promoted listings", "steps": [4], "bidirectional": true } },
+    { "id": "e-buyer-tracking", "source": "buyer", "sourceHandle": "b", "target": "tracking", "targetHandle": "l", "data": { "flow": "tracking", "payload": "impression, click + token", "steps": [5] } },
+    { "id": "e-tracking-attribution", "source": "tracking", "sourceHandle": "r", "target": "attribution", "targetHandle": "l", "data": { "flow": "tracking", "payload": "clean clicks + orders", "steps": [5, 6] } },
+    { "id": "e-attribution-reports", "source": "attribution", "sourceHandle": "r", "target": "reports", "targetHandle": "b", "data": { "flow": "money", "payload": "charge $4 on order", "steps": [7, 8] } },
+    { "id": "e-reports-seller", "source": "reports", "sourceHandle": "t", "target": "seller", "targetHandle": "t", "data": { "flow": "money", "payload": "impressions, clicks, sold, fees", "steps": [8] } }
+  ]
+}

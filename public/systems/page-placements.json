@@ -1,0 +1,296 @@
+{
+  "schemaVersion": 1,
+  "id": "page-placements",
+  "title": "Page Placement Optimization",
+  "summary": "A marketplace item page has room for several strips of recommendations: similar items, the seller's other items, recently viewed, sponsored picks. There are dozens of algorithms that could fill each strip, and no time to run them all. So the page works in two levels: an optimizer first picks which few algorithms are worth running for this buyer and this item, then ranks the filled strips to decide what goes on the page and in what order. All of it has to finish in about 200 milliseconds.",
+  "flows": {
+    "serving": { "label": "Page request", "color": "#38bdf8" },
+    "recall": { "label": "Algorithms & ranking", "color": "#a78bfa" },
+    "feedback": { "label": "Feedback & training", "color": "#34d399", "animated": false }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "Buyer opens an item", "text": "A buyer opens a used game console listing. This item is the seed: the page is about it. The page has three empty slots: one just below the item, one further down, and a side column." },
+    { "step": 2, "title": "Load the buyer's context", "text": "The placement service reads the buyer's recent views, searches and purchases. This buyer has looked at four consoles today and bought nothing yet." },
+    { "step": 3, "title": "Choose which algorithms to run", "text": "Out of more than 50 algorithms, the page optimizer picks about eight that are likely to work here. It skips 'seller's other items' because this seller only ever lists one thing, and adds 'compare similar consoles' because the buyer is still deciding." },
+    { "step": 4, "title": "Run them in parallel", "text": "Each algorithm finds candidate items its own way: similar titles, items viewed in the same sessions, related accessories. A couple of extra ones run just in case, so a strip that comes back empty or late can be swapped out." },
+    { "step": 5, "title": "Rank items in each strip", "text": "The ranker scores each candidate's chance of being bought, using title and attribute similarity, price and the buyer's history. Sponsored strips get a second pass that also weighs the ad rate, but only among items that are already relevant." },
+    { "step": 6, "title": "Rank the strips", "text": "The optimizer decides which strips make the page and in which order, removes items that appear in two strips, and returns the page within 200 ms." },
+    { "step": 7, "title": "Log what happened", "text": "The page logs which strips and items were shown, in which positions, and what was clicked. If the buyer buys a clicked item within the attribution window, that strip gets credit." },
+    { "step": 8, "title": "Learn and retrain", "text": "A few days later, when purchases are known, jobs join impressions and clicks with purchases. Bought items are positive examples and the rest are negative. The models retrain and the new ones are A/B tested before they replace the old." }
+  ],
+  "nodes": [
+    {
+      "id": "item-page",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Item Page",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["Web", "Apps", "Email templates"],
+        "io": {
+          "input": [{ "name": "Strips", "type": "[{ slot, title, items[], sponsored }]" }],
+          "output": [
+            { "name": "Request", "type": "{ seedItem, slots[], device, user }" },
+            { "name": "Events", "type": "impression, click (strip, position)" }
+          ]
+        },
+        "responsibilities": [
+          "Declares which slots it has, for example below the item, lower down, and a side column.",
+          "Loads the item first and fills the strips afterwards, so recommendations never delay the main content.",
+          "Logs each strip and position that was actually seen."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Recommendations are late",
+            "impact": "Empty space or a jumping layout.",
+            "mitigation": "Render the strips lazily with a fixed height; hide a slot that misses its deadline."
+          },
+          {
+            "scenario": "Strip shown below the fold but logged as seen",
+            "impact": "Models learn that the strip never gets clicked.",
+            "mitigation": "Only log an impression when it scrolls into view."
+          }
+        ]
+      }
+    },
+    {
+      "id": "placement-api",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Placement Service",
+        "layer": "gateway",
+        "criticality": "degradable",
+        "tech": ["Middleware API", "Per-call deadlines"],
+        "io": {
+          "input": [{ "name": "Request", "type": "{ seedItem, slots[], user }" }],
+          "output": [{ "name": "Page", "type": "Ordered strips with items" }]
+        },
+        "responsibilities": [
+          "Is the single entry point for every page, app and email that shows recommendations.",
+          "Gathers the context (seed item, buyer, device) and enforces the 200 ms budget.",
+          "Falls back to a simple popular-items strip if anything fails."
+        ],
+        "failureModes": [
+          {
+            "scenario": "One slow algorithm",
+            "impact": "The whole page misses its deadline.",
+            "mitigation": "Per-algorithm timeouts; drop late strips and use a speculative one."
+          },
+          {
+            "scenario": "Traffic spike on a sale day",
+            "impact": "Algorithms overload and time out together.",
+            "mitigation": "Run fewer algorithms per page under load; cache strips for popular items."
+          }
+        ]
+      }
+    },
+    {
+      "id": "page-opt",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "label": "Page Optimizer",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Two-stage ML model", "Config per page"],
+        "io": {
+          "input": [{ "name": "Context", "type": "Seed item, buyer, slots, available algorithms" }],
+          "output": [
+            { "name": "Plan", "type": "~8 algorithms to run" },
+            { "name": "Layout", "type": "Which strips, in which order" }
+          ]
+        },
+        "responsibilities": [
+          "Stage one: picks which algorithms to run, because running all 50+ is too slow and costly.",
+          "Stage two: ranks the filled strips and removes duplicate items across them.",
+          "Balances sponsored and organic strips so the page stays useful."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Always picks the same strips",
+            "impact": "New algorithms never get a chance to prove themselves.",
+            "mitigation": "Reserve a small share of traffic for exploration."
+          },
+          {
+            "scenario": "Optimizing only for short-term revenue",
+            "impact": "Too many sponsored strips; buyers start ignoring recommendations.",
+            "mitigation": "Guardrail metrics on clicks and purchases from organic strips."
+          }
+        ]
+      }
+    },
+    {
+      "id": "algorithms",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Recommendation Algorithms",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Similar items", "Co-viewed", "Seller's other items", "Recently viewed"],
+        "io": {
+          "input": [{ "name": "Call", "type": "{ algorithm, seedItem, user, n }" }],
+          "output": [{ "name": "Candidates", "type": "Up to a few hundred item ids per strip" }]
+        },
+        "responsibilities": [
+          "Each one finds candidates differently: title similarity, items viewed in the same sessions, same seller, related categories.",
+          "Runs in parallel, with a few extra run speculatively as backups.",
+          "Removes ended, sold-out or blocked items."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Seed item is new with no history",
+            "impact": "Co-view algorithms return nothing.",
+            "mitigation": "Fall back to title and category similarity, which need no history."
+          },
+          {
+            "scenario": "Recommends the item the buyer just bought",
+            "impact": "Wasted slot and a poor experience.",
+            "mitigation": "Filter recent purchases using the buyer's profile."
+          }
+        ]
+      }
+    },
+    {
+      "id": "profile",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 480 },
+      "data": {
+        "label": "User Profile Store",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["Key-value store", "Streaming updates"],
+        "io": {
+          "input": [{ "name": "Lookup", "type": "userId or guest id" }],
+          "output": [{ "name": "Context", "type": "{ recentViews, searches, purchases, interests }" }]
+        },
+        "responsibilities": [
+          "Keeps each buyer's recent activity, updated within seconds.",
+          "Answers lookups in a few milliseconds.",
+          "Tells the optimizer where the buyer is in their journey (browsing or about to buy)."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Profile unavailable",
+            "impact": "Recommendations are no longer personal.",
+            "mitigation": "Continue with seed-item-only algorithms."
+          },
+          {
+            "scenario": "Stale profile",
+            "impact": "Recommends things the buyer already bought.",
+            "mitigation": "Stream purchases into the profile first, before other events."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ranker",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Item Ranker",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Gradient-boosted trees", "Item features from search"],
+        "io": {
+          "input": [{ "name": "Candidates", "type": "Items + seed + buyer features" }],
+          "output": [{ "name": "Ranked strip", "type": "Top 12 items with scores" }]
+        },
+        "responsibilities": [
+          "Predicts each candidate's chance of being bought, so every buyer gets their own order.",
+          "Uses title and attribute similarity to the seed, price, condition and image quality.",
+          "Re-ranks sponsored strips by expected revenue (chance of sale × ad rate) after relevance."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Ranker unavailable",
+            "impact": "Strips come back unranked.",
+            "mitigation": "Use each algorithm's own order as the fallback."
+          },
+          {
+            "scenario": "Biased features",
+            "impact": "Unfair or creepy results.",
+            "mitigation": "Exclude sensitive attributes like gender; review features before use."
+          }
+        ]
+      }
+    },
+    {
+      "id": "events",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 480 },
+      "data": {
+        "label": "Impression & Click Stream",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Kafka", "Stream jobs"],
+        "io": {
+          "input": [{ "name": "Events", "type": "{ requestId, strip, position, item, action }" }],
+          "output": [{ "name": "Joined events", "type": "Impressions + clicks + purchases" }]
+        },
+        "responsibilities": [
+          "Collects every impression and click with the strip and position.",
+          "Joins purchases to the strip that led to them, within the attribution window.",
+          "Feeds near-real-time counters such as an item's clicks in the last hour."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Purchase arrives days after the click",
+            "impact": "Labelling too early marks real sales as failures.",
+            "mitigation": "Wait for the attribution window before final labels."
+          },
+          {
+            "scenario": "Bot traffic",
+            "impact": "Models learn from fake clicks.",
+            "mitigation": "Filter bots before events reach training."
+          }
+        ]
+      }
+    },
+    {
+      "id": "training",
+      "type": "systemNode",
+      "position": { "x": 1520, "y": 240 },
+      "data": {
+        "label": "Training Jobs",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Spark", "ML platform", "A/B tests"],
+        "io": {
+          "input": [{ "name": "Training data", "type": "Labelled impressions" }],
+          "output": [{ "name": "Models", "type": "New ranker and optimizer versions" }]
+        },
+        "responsibilities": [
+          "Turns purchased items into positive examples and shown-but-not-bought items into negatives.",
+          "Retrains the item ranker and the page optimizer.",
+          "Ships new models only after they win an A/B test."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Position bias",
+            "impact": "Items ranked first look best only because they were first.",
+            "mitigation": "Correct for position in training; a little random exploration."
+          },
+          {
+            "scenario": "Model regresses in production",
+            "impact": "Revenue and clicks drop.",
+            "mitigation": "Canary rollout and automatic rollback."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-page-api", "source": "item-page", "sourceHandle": "r", "target": "placement-api", "targetHandle": "l", "data": { "flow": "serving", "payload": "seed item + 3 slots ⇄ strips", "steps": [1, 6], "bidirectional": true } },
+    { "id": "e-api-profile", "source": "placement-api", "sourceHandle": "b", "target": "profile", "targetHandle": "t", "data": { "flow": "serving", "payload": "recent views, searches, purchases", "steps": [2], "bidirectional": true } },
+    { "id": "e-api-opt", "source": "placement-api", "sourceHandle": "t", "target": "page-opt", "targetHandle": "l", "data": { "flow": "recall", "payload": "which algorithms? ⇄ strip order", "steps": [3, 6], "bidirectional": true } },
+    { "id": "e-api-algos", "source": "placement-api", "sourceHandle": "r", "target": "algorithms", "targetHandle": "l", "data": { "flow": "recall", "payload": "run ~8 in parallel", "steps": [4], "bidirectional": true } },
+    { "id": "e-algos-ranker", "source": "algorithms", "sourceHandle": "r", "target": "ranker", "targetHandle": "l", "data": { "flow": "recall", "payload": "candidates per strip", "steps": [5] } },
+    { "id": "e-ranker-opt", "source": "ranker", "sourceHandle": "t", "target": "page-opt", "targetHandle": "r", "data": { "flow": "recall", "payload": "ranked strips", "steps": [6] } },
+    { "id": "e-page-events", "source": "item-page", "sourceHandle": "b", "target": "events", "targetHandle": "b", "data": { "flow": "feedback", "payload": "impressions + clicks", "steps": [7] } },
+    { "id": "e-events-training", "source": "events", "sourceHandle": "r", "target": "training", "targetHandle": "b", "data": { "flow": "feedback", "payload": "bought = 1, not bought = 0", "steps": [8] } },
+    { "id": "e-training-ranker", "source": "training", "sourceHandle": "l", "target": "ranker", "targetHandle": "r", "data": { "flow": "feedback", "payload": "new models", "steps": [8] } }
+  ]
+}

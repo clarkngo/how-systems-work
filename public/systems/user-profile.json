@@ -1,0 +1,296 @@
+{
+  "schemaVersion": 1,
+  "id": "user-profile",
+  "title": "Real-Time User Profile",
+  "summary": "Many parts of a large shopping site want to know the same things about a visitor: what they just looked at, what they searched for, what they tend to buy. Instead of every team building its own copy, one profile service collects this once. It updates a timeline within seconds of each click, adds interests computed overnight from years of history, and answers questions about any visitor in a few milliseconds. Recommendations, search, coupons, emails and even the cart badge in the header read from it.",
+  "flows": {
+    "realtime": { "label": "Real-time updates", "color": "#38bdf8" },
+    "read": { "label": "Profile reads", "color": "#a78bfa" },
+    "offline": { "label": "Offline models", "color": "#34d399", "animated": false }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "Visitor browses", "text": "A visitor looks at three vintage film cameras and searches 'film camera 35mm'. Each view and search is sent as an event with their user id, or a cookie id if they are not signed in." },
+    { "step": 2, "title": "Update the timeline", "text": "Within a second or two, the profile updater adds the cameras to 'recently viewed' and the search to 'recent searches', keeping only the latest few dozen of each." },
+    { "step": 3, "title": "A page asks about the visitor", "text": "The home page asks the profile API: 'recently viewed items and top interests for this visitor'. The API checks consent first: a visitor who opted out of ad personalization gets no ad targeting." },
+    { "step": 4, "title": "Run a model at request time", "text": "Some questions need a calculation, such as 'how likely is this visitor to use a coupon?'. A model hosted next to the data computes the answer from the stored features in a few milliseconds." },
+    { "step": 5, "title": "Answer many teams", "text": "The same profile answers the recommendations strip, search autocomplete, the coupon team, personalized emails and the cart count in the header." },
+    { "step": 6, "title": "Compute interests overnight", "text": "Every event also lands in the data warehouse. Nightly jobs look at years of history and compute interests (cameras 0.8, vinyl 0.4), segments (business or private seller) and likelihoods to buy." },
+    { "step": 7, "title": "Load them into the profile", "text": "The nightly results are bulk-loaded into the profile store, next to the real-time timeline, so each read gets both long-term interests and what happened a minute ago." },
+    { "step": 8, "title": "Guest signs in", "text": "When the visitor signs in, the activity from their cookie id is merged into their account's profile, so the cameras they viewed as a guest are not forgotten." }
+  ],
+  "nodes": [
+    {
+      "id": "site",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Site & Apps",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["Web", "Apps", "Email", "Search", "Recommendations"],
+        "io": {
+          "input": [{ "name": "Profile", "type": "{ recentViews, interests, segment, … }" }],
+          "output": [
+            { "name": "Events", "type": "view, search, watch, bid, add to cart, purchase" },
+            { "name": "Question", "type": "GET /profile/{id}?fields=recentViews,interests" }
+          ]
+        },
+        "responsibilities": [
+          "Sends every meaningful action as an event, with a user id or a guest cookie id.",
+          "Asks the profile service instead of keeping its own copy of user data.",
+          "Still works, less personally, when the profile is unavailable."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Each team builds its own profile",
+            "impact": "Different answers about the same user, and personal data copied everywhere.",
+            "mitigation": "One shared profile service with a clear API and owner."
+          },
+          {
+            "scenario": "Profile call on the critical path times out",
+            "impact": "Slow page loads.",
+            "mitigation": "Short timeout and a generic fallback, such as popular items."
+          }
+        ]
+      }
+    },
+    {
+      "id": "stream",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 0 },
+      "data": {
+        "label": "Activity Stream",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Kafka"],
+        "io": {
+          "input": [{ "name": "Events", "type": "{ userId | guestId, type, itemId, query, ts }" }],
+          "output": [{ "name": "Topics", "type": "Partitioned by user id" }]
+        },
+        "responsibilities": [
+          "Carries every activity event to anyone who needs it.",
+          "Partitions by user, so one user's events stay in order.",
+          "Feeds both the real-time updater and the warehouse."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Stream backs up",
+            "impact": "Recently viewed lags by minutes and looks broken.",
+            "mitigation": "Monitor consumer lag; scale the updater."
+          },
+          {
+            "scenario": "Bot traffic",
+            "impact": "Bots get profiles that pollute models.",
+            "mitigation": "Filter known bots before updating profiles."
+          }
+        ]
+      }
+    },
+    {
+      "id": "updater",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "label": "Profile Updater",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Flink / stream processor"],
+        "io": {
+          "input": [{ "name": "Event", "type": "One activity" }],
+          "output": [{ "name": "Update", "type": "Append to timeline, bump counters" }]
+        },
+        "responsibilities": [
+          "Turns raw events into a timeline: last viewed items, recent searches, watchlist, cart.",
+          "Keeps the lists short and the counters current.",
+          "Merges guest activity into the account when someone signs in."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Same event applied twice",
+            "impact": "Counts run high; duplicate items in recently viewed.",
+            "mitigation": "Deduplicate by event id; store lists as sets."
+          },
+          {
+            "scenario": "Hot user (a bot or a reseller)",
+            "impact": "One partition falls behind.",
+            "mitigation": "Rate-limit updates per user."
+          }
+        ]
+      }
+    },
+    {
+      "id": "api",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Profile API",
+        "layer": "gateway",
+        "criticality": "degradable",
+        "tech": ["Low-latency read service", "Consent checks"],
+        "io": {
+          "input": [{ "name": "Request", "type": "{ id, fields[], caller }" }],
+          "output": [{ "name": "Profile", "type": "Only the fields this caller may see" }]
+        },
+        "responsibilities": [
+          "Answers profile questions in a few milliseconds for many teams.",
+          "Applies consent and privacy rules per caller, for example no ad targeting after an opt-out.",
+          "Limits each caller to the fields it is allowed to read."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Opt-out not respected",
+            "impact": "Legal and trust problems.",
+            "mitigation": "Enforce consent in the API, not in each caller."
+          },
+          {
+            "scenario": "One caller floods the API",
+            "impact": "Every other team slows down.",
+            "mitigation": "Per-caller quotas and isolation."
+          }
+        ]
+      }
+    },
+    {
+      "id": "models",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Online Model Host",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Python models", "Feature lookup"],
+        "io": {
+          "input": [{ "name": "Question", "type": "couponPropensity(user)" }],
+          "output": [{ "name": "Score", "type": "0.73" }]
+        },
+        "responsibilities": [
+          "Hosts models that teams write and runs them next to the profile data.",
+          "Computes scores at request time from the latest features.",
+          "Saves teams from copying user data into their own services."
+        ],
+        "failureModes": [
+          {
+            "scenario": "One team's model is slow",
+            "impact": "Other teams' requests queue behind it.",
+            "mitigation": "Per-model time limits and resource limits."
+          },
+          {
+            "scenario": "Model reads a feature that is not there",
+            "impact": "Errors for new users.",
+            "mitigation": "Defaults for missing features; test with empty profiles."
+          }
+        ]
+      }
+    },
+    {
+      "id": "store",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Profile Store",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["Key-value store", "Cassandra / Redis"],
+        "io": {
+          "input": [
+            { "name": "Real-time", "type": "Timeline updates" },
+            { "name": "Batch", "type": "Nightly interests and segments" }
+          ],
+          "output": [{ "name": "Profile", "type": "All fields for one id" }]
+        },
+        "responsibilities": [
+          "Stores one record per user or guest, keyed by id.",
+          "Keeps the real-time timeline and nightly attributes side by side.",
+          "Expires guest profiles after a while."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Nightly load overwrites real-time data",
+            "impact": "Today's activity disappears.",
+            "mitigation": "Store them in separate columns and never overwrite one with the other."
+          },
+          {
+            "scenario": "Personal data kept too long",
+            "impact": "Privacy breach and legal risk.",
+            "mitigation": "Retention limits; delete everything on an account deletion request."
+          }
+        ]
+      }
+    },
+    {
+      "id": "warehouse",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 480 },
+      "data": {
+        "label": "Data Warehouse",
+        "layer": "storage",
+        "criticality": "async",
+        "tech": ["Hadoop / Spark", "Columnar tables"],
+        "io": {
+          "input": [{ "name": "Events", "type": "All activity, kept for years" }],
+          "output": [{ "name": "History", "type": "Purchases, views, searches by user" }]
+        },
+        "responsibilities": [
+          "Keeps the full history that the real-time store does not.",
+          "Joins activity with orders, listings and seller data.",
+          "Is the source for training and nightly jobs."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Late or missing partitions",
+            "impact": "Nightly interests computed on part of the data.",
+            "mitigation": "Check completeness before running jobs."
+          },
+          {
+            "scenario": "Personal data spread widely",
+            "impact": "Privacy risk.",
+            "mitigation": "Access controls and masking of personal fields."
+          }
+        ]
+      }
+    },
+    {
+      "id": "offline",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 480 },
+      "data": {
+        "label": "Offline Interest Jobs",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Spark", "ML models"],
+        "io": {
+          "input": [{ "name": "History", "type": "Years of activity" }],
+          "output": [{ "name": "Attributes", "type": "{ interests, segment, propensities }" }]
+        },
+        "responsibilities": [
+          "Computes interests per category, buyer and seller segments, and likelihood to buy.",
+          "Runs nightly and bulk-loads the results into the profile store.",
+          "Versions every output so a bad run can be rolled back."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Job fails overnight",
+            "impact": "Interests are a day old.",
+            "mitigation": "Keep serving yesterday's values; alert on staleness."
+          },
+          {
+            "scenario": "Bad model output",
+            "impact": "Everyone gets the same interests.",
+            "mitigation": "Sanity checks on distributions before loading."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-site-stream", "source": "site", "sourceHandle": "t", "target": "stream", "targetHandle": "l", "data": { "flow": "realtime", "payload": "view, search, purchase", "steps": [1] } },
+    { "id": "e-stream-updater", "source": "stream", "sourceHandle": "r", "target": "updater", "targetHandle": "l", "data": { "flow": "realtime", "payload": "events by user", "steps": [2] } },
+    { "id": "e-updater-store", "source": "updater", "sourceHandle": "r", "target": "store", "targetHandle": "t", "data": { "flow": "realtime", "payload": "append to timeline", "steps": [2, 8] } },
+    { "id": "e-site-api", "source": "site", "sourceHandle": "r", "target": "api", "targetHandle": "l", "data": { "flow": "read", "payload": "GET profile ⇄ allowed fields", "steps": [3, 5, 8], "bidirectional": true } },
+    { "id": "e-api-models", "source": "api", "sourceHandle": "r", "target": "models", "targetHandle": "l", "data": { "flow": "read", "payload": "fields + model scores", "steps": [3, 4], "bidirectional": true } },
+    { "id": "e-models-store", "source": "models", "sourceHandle": "r", "target": "store", "targetHandle": "l", "data": { "flow": "read", "payload": "read profile by id", "steps": [3, 4], "bidirectional": true } },
+    { "id": "e-stream-warehouse", "source": "stream", "sourceHandle": "l", "target": "warehouse", "targetHandle": "l", "data": { "flow": "offline", "payload": "all events", "steps": [6] } },
+    { "id": "e-warehouse-offline", "source": "warehouse", "sourceHandle": "r", "target": "offline", "targetHandle": "l", "data": { "flow": "offline", "payload": "years of history", "steps": [6] } },
+    { "id": "e-offline-store", "source": "offline", "sourceHandle": "r", "target": "store", "targetHandle": "b", "data": { "flow": "offline", "payload": "nightly interests + segments", "steps": [7] } }
+  ]
+}
