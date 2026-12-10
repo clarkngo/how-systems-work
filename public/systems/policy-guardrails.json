@@ -1,0 +1,291 @@
+{
+  "schemaVersion": 1,
+  "id": "policy-guardrails",
+  "title": "Policy-as-Code Guardrails",
+  "summary": "A company with tens of thousands of repositories cannot check their security settings by hand. Guardrails turn rules like 'every production repository has branch protection and secret scanning' into code. That code is checked against every repository continuously, rolled out gently from measuring to blocking, and fixes what it safely can by itself. What it cannot fix becomes a tracked finding for the owning team. The result is a single number per rule that leadership can watch: how much of the company is compliant today.",
+  "flows": {
+    "define": { "label": "Define & detect", "color": "#a78bfa" },
+    "evaluate": { "label": "Evaluate", "color": "#fbbf24" },
+    "enforce": { "label": "Enforce & fix", "color": "#34d399" }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "Write the rule as code", "text": "The security team writes a policy: every production repository must have secret scanning and push protection turned on, and its main branch must require one review. It is reviewed and versioned like any code, and starts in audit mode." },
+    { "step": 2, "title": "Watch for changes", "text": "The code host sends an event whenever a repository is created or its settings change. A full sweep also runs every night, because events can be missed." },
+    { "step": 3, "title": "Evaluate every repository", "text": "The evaluator compares each repository's current settings with each policy: 40,000 repositories × 30 policies. Each pair is compliant or violating, with a reason." },
+    { "step": 4, "title": "Allow real exceptions", "text": "An archived repository or a read-only mirror may have a good reason to differ. Its team requests an exemption, a security owner approves it, and it expires on a set date. It still shows on dashboards." },
+    { "step": 5, "title": "Roll out gently", "text": "A policy moves from audit (just measure) to warn (tell owners) to enforce. In enforce mode, auto-remediation fixes what it safely can: it turns a setting on directly, or opens a pull request for file changes such as adding a CODEOWNERS file." },
+    { "step": 6, "title": "Hand off the rest", "text": "Violations that need a human decision become findings for the owning team, with a deadline, in the remediation platform." },
+    { "step": 7, "title": "Track compliance", "text": "Dashboards show the percentage of compliant repositories per policy and per organization over time. That is the KPI. A repository that drifts back out of compliance raises an alert." }
+  ],
+  "nodes": [
+    {
+      "id": "policies",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 0 },
+      "data": {
+        "label": "Policy Definitions",
+        "layer": "client",
+        "criticality": "degradable",
+        "tech": ["Policy language (Rego / custom)", "Git-reviewed"],
+        "io": {
+          "input": [{ "name": "Authoring", "type": "Security team writes and reviews rules" }],
+          "output": [{ "name": "Policy", "type": "{ id, scope, check, mode: audit|warn|enforce, fix, owner }" }]
+        },
+        "responsibilities": [
+          "Describes each rule in code: which repositories it applies to and what 'compliant' means.",
+          "Records the rollout mode and, where possible, the automatic fix.",
+          "Is versioned and reviewed, so every change to a rule is visible."
+        ],
+        "failureModes": [
+          {
+            "scenario": "A broken rule goes straight to enforce",
+            "impact": "Thousands of repositories are changed or blocked at once.",
+            "mitigation": "Always start in audit; test rules against a sample of real repositories first."
+          },
+          {
+            "scenario": "Vague scope",
+            "impact": "The rule hits repositories it was never meant for.",
+            "mitigation": "Scope by service catalog data, such as 'production' or 'internet-facing'."
+          }
+        ]
+      }
+    },
+    {
+      "id": "codehost",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Code Host",
+        "layer": "external",
+        "criticality": "critical",
+        "tech": ["GitHub / Azure DevOps", "Webhooks", "Settings API"],
+        "io": {
+          "input": [{ "name": "Fixes", "type": "Settings changes and pull requests" }],
+          "output": [{ "name": "Events", "type": "repo.created, settings.changed, push" }]
+        },
+        "responsibilities": [
+          "Holds every repository and its security settings.",
+          "Sends events when something changes.",
+          "Accepts setting changes and pull requests from the guardrail service."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Webhook events are lost",
+            "impact": "A repository stays non-compliant without anyone knowing.",
+            "mitigation": "Nightly full sweep in addition to events."
+          },
+          {
+            "scenario": "API rate limits",
+            "impact": "Sweeps and fixes take far longer.",
+            "mitigation": "Spread the sweep through the day; cache settings that rarely change."
+          }
+        ]
+      }
+    },
+    {
+      "id": "evaluator",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Policy Evaluator",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Policy engine", "Work queue"],
+        "io": {
+          "input": [{ "name": "Trigger", "type": "Event or sweep for one repository" }],
+          "output": [{ "name": "Results", "type": "{ repo, policy, compliant, reason }" }]
+        },
+        "responsibilities": [
+          "Checks one repository against every policy in scope.",
+          "Explains each violation in words the owner can act on.",
+          "Re-evaluates when a policy changes, not only when a repository does."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Evaluates stale settings",
+            "impact": "False violations, or real ones missed.",
+            "mitigation": "Refresh the snapshot on every event; record when it was read."
+          },
+          {
+            "scenario": "One slow policy",
+            "impact": "The whole sweep falls behind.",
+            "mitigation": "Time limits per policy; run expensive ones less often."
+          }
+        ]
+      }
+    },
+    {
+      "id": "snapshot",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 480 },
+      "data": {
+        "label": "Repository Settings Snapshot",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["Document store"],
+        "io": {
+          "input": [{ "name": "Settings", "type": "Read from the code host API" }],
+          "output": [{ "name": "Snapshot", "type": "Branch rules, scanners on/off, owners, visibility" }]
+        },
+        "responsibilities": [
+          "Keeps the latest known settings of every repository.",
+          "Lets policies be evaluated without calling the code host every time.",
+          "Keeps history, so drift can be seen."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Snapshot goes stale",
+            "impact": "Dashboards show the past.",
+            "mitigation": "Show when each repository was last read; alert on old data."
+          },
+          {
+            "scenario": "Missing new repositories",
+            "impact": "New code is never checked.",
+            "mitigation": "Handle repo.created events and list all repositories in the nightly sweep."
+          }
+        ]
+      }
+    },
+    {
+      "id": "compliance",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Compliance Store",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["SQL database"],
+        "io": {
+          "input": [{ "name": "Results", "type": "Per repository and policy" }],
+          "output": [{ "name": "State", "type": "Violations to fix, compliance history" }]
+        },
+        "responsibilities": [
+          "Records whether each repository meets each policy, and since when.",
+          "Applies approved exemptions.",
+          "Feeds auto-remediation and the dashboards."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Violations flip back and forth",
+            "impact": "Owners get spammed with alerts.",
+            "mitigation": "Notify only after a violation persists; debounce changes."
+          },
+          {
+            "scenario": "History not kept",
+            "impact": "Cannot show progress or prove compliance to auditors.",
+            "mitigation": "Store every state change with a timestamp."
+          }
+        ]
+      }
+    },
+    {
+      "id": "exceptions",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "label": "Exemptions",
+        "layer": "storage",
+        "criticality": "async",
+        "tech": ["Approval workflow"],
+        "io": {
+          "input": [{ "name": "Request", "type": "{ repo, policy, reason, until }" }],
+          "output": [{ "name": "Exemption", "type": "Approved, with an expiry date" }]
+        },
+        "responsibilities": [
+          "Lets teams ask to be excused from a policy, with a reason.",
+          "Requires a security approver and an expiry date.",
+          "Keeps exemptions visible, so they are not a hidden way around the rules."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Exemptions never expire",
+            "impact": "Permanent holes in the guardrails.",
+            "mitigation": "Every exemption has an end date and must be renewed."
+          },
+          {
+            "scenario": "Rubber-stamp approvals",
+            "impact": "Exemptions become the default.",
+            "mitigation": "Track exemption counts per policy; a policy with many exemptions needs redesign."
+          }
+        ]
+      }
+    },
+    {
+      "id": "remediate",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Auto-Remediation",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Settings API", "Pull request bot"],
+        "io": {
+          "input": [{ "name": "Violations", "type": "In enforce mode, with a known fix" }],
+          "output": [
+            { "name": "Fixes", "type": "Turn setting on, or open a pull request" },
+            { "name": "Findings", "type": "For violations that need a human" }
+          ]
+        },
+        "responsibilities": [
+          "Applies safe fixes directly, such as turning on secret scanning.",
+          "Opens pull requests for changes to files, such as CODEOWNERS or pinned workflow versions.",
+          "Sends everything else to the owning team as a finding with a deadline."
+        ],
+        "failureModes": [
+          {
+            "scenario": "A fix breaks a team's workflow",
+            "impact": "Angry teams and pressure to drop the policy.",
+            "mitigation": "Warn mode first, with time to prepare; easy rollback per repository."
+          },
+          {
+            "scenario": "Fix fights a team's own automation",
+            "impact": "The setting flips back and forth forever.",
+            "mitigation": "Detect repeated reverts and ask the owner instead."
+          }
+        ]
+      }
+    },
+    {
+      "id": "dashboard",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 480 },
+      "data": {
+        "label": "Compliance Dashboard",
+        "layer": "client",
+        "criticality": "async",
+        "tech": ["Dashboards", "Drift alerts"],
+        "io": {
+          "input": [{ "name": "History", "type": "Compliance over time" }],
+          "output": [{ "name": "KPIs", "type": "% compliant by policy and org; drift alerts" }]
+        },
+        "responsibilities": [
+          "Shows how much of the company meets each policy, and the trend.",
+          "Lets each team see exactly which of its repositories need attention.",
+          "Alerts when a compliant repository drifts back out."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Counting repositories, not risk",
+            "impact": "Thousands of dead repositories make the numbers look bad or good.",
+            "mitigation": "Weight by production use, or show active repositories separately."
+          },
+          {
+            "scenario": "Nobody looks at it",
+            "impact": "Numbers do not change behaviour.",
+            "mitigation": "Review it in regular leadership meetings tied to security goals."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-policies-evaluator", "source": "policies", "sourceHandle": "b", "target": "evaluator", "targetHandle": "t", "data": { "flow": "define", "payload": "rule: secret scanning must be on", "steps": [1, 3] } },
+    { "id": "e-codehost-evaluator", "source": "codehost", "sourceHandle": "r", "target": "evaluator", "targetHandle": "l", "data": { "flow": "define", "payload": "repo created / settings changed", "steps": [2] } },
+    { "id": "e-evaluator-snapshot", "source": "evaluator", "sourceHandle": "b", "target": "snapshot", "targetHandle": "t", "data": { "flow": "evaluate", "payload": "current settings", "steps": [2, 3], "bidirectional": true } },
+    { "id": "e-evaluator-compliance", "source": "evaluator", "sourceHandle": "r", "target": "compliance", "targetHandle": "l", "data": { "flow": "evaluate", "payload": "compliant / violating + reason", "steps": [3] } },
+    { "id": "e-exceptions-compliance", "source": "exceptions", "sourceHandle": "b", "target": "compliance", "targetHandle": "t", "data": { "flow": "evaluate", "payload": "approved exemptions", "steps": [4] } },
+    { "id": "e-compliance-remediate", "source": "compliance", "sourceHandle": "r", "target": "remediate", "targetHandle": "l", "data": { "flow": "enforce", "payload": "violations in enforce mode", "steps": [5, 6] } },
+    { "id": "e-remediate-codehost", "source": "remediate", "sourceHandle": "b", "target": "codehost", "targetHandle": "b", "data": { "flow": "enforce", "payload": "turn setting on / open PR", "steps": [5] } },
+    { "id": "e-compliance-dashboard", "source": "compliance", "sourceHandle": "b", "target": "dashboard", "targetHandle": "t", "data": { "flow": "enforce", "payload": "% compliant, drift", "steps": [7] } }
+  ]
+}
