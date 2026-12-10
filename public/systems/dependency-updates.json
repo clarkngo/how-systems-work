@@ -1,0 +1,293 @@
+{
+  "schemaVersion": 1,
+  "id": "dependency-updates",
+  "title": "Automated Dependency Updates",
+  "summary": "Most code a company ships is other people's code: open-source packages, and the packages they depend on. When one of them gets a security fix, every repository that uses it needs a small, boring change: bump the version, update the lockfile, make sure the build still passes. A dependency update bot does that for thousands of repositories at once. It watches for new advisories and releases, works out the safest version each repository can move to, and opens a pull request that a person, or a merge policy, can accept in one click.",
+  "flows": {
+    "trigger": { "label": "Trigger & schedule", "color": "#fbbf24" },
+    "update": { "label": "Resolve & build the change", "color": "#38bdf8" },
+    "review": { "label": "Pull request & merge", "color": "#34d399" }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "A vulnerability is published", "text": "An advisory says versions of a popular logging package below 2.17.1 let attackers run code, and 2.17.1 fixes it. The scheduler looks up every repository whose dependency graph includes an affected version: 3,000 of them." },
+    { "step": 2, "title": "Queue the work", "text": "The scheduler queues one job per repository and package ecosystem. It spreads the jobs out so CI and the code host's API are not flooded. Routine version updates run on each repository's own schedule, for example weekly." },
+    { "step": 3, "title": "Read the repository", "text": "An updater job clones the repository into a sandbox and reads its manifests, lockfile and update config: which updates to ignore, which to group, who reviews." },
+    { "step": 4, "title": "Pick the safest version", "text": "It asks the package registry which versions exist and picks the lowest one that fixes the advisory and still satisfies the repository's version rules. Then it runs the package manager, so transitive dependencies in the lockfile are updated correctly." },
+    { "step": 5, "title": "Write the change", "text": "The result is a small diff plus everything a reviewer needs: release notes, the advisory, and a compatibility score showing how often this exact upgrade passed CI in other repositories." },
+    { "step": 6, "title": "Open the pull request", "text": "The pull request service opens it, or updates the one already open, closes older ones it replaces, labels it and asks the owners to review. CI starts building and testing." },
+    { "step": 7, "title": "Merge", "text": "If checks pass and the repository opted in, the merge policy merges small patch and security updates automatically. Anything else waits for a person, with reminders as the fix deadline nears." },
+    { "step": 8, "title": "Keep it fresh", "text": "When the main branch moves on, the service rebases the pull request. If there is a conflict it recreates it. If an even newer fix is released, it replaces the old pull request instead of opening a second one." }
+  ],
+  "nodes": [
+    {
+      "id": "scheduler",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 0 },
+      "data": {
+        "label": "Update Scheduler",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Dependency graph", "Job queue"],
+        "io": {
+          "input": [
+            { "name": "Advisory", "type": "{ package, affected: <2.17.1, fixed: 2.17.1, severity }" },
+            { "name": "Schedules", "type": "Per-repo config: daily / weekly" }
+          ],
+          "output": [{ "name": "Jobs", "type": "{ repo, ecosystem, reason: security | version }" }]
+        },
+        "responsibilities": [
+          "Knows which repositories depend on which package versions, from their manifests and lockfiles.",
+          "Turns one advisory into a job for every affected repository, security updates first.",
+          "Paces the jobs so CI and the code host's API limits are not overwhelmed."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Dependency graph out of date",
+            "impact": "Some affected repositories never get a fix.",
+            "mitigation": "Rebuild the graph on every push to the main branch; periodic full rescan."
+          },
+          {
+            "scenario": "Big advisory hits thousands of repos at once",
+            "impact": "Shared CI is flooded and everyone's builds slow down.",
+            "mitigation": "Rate-limit per organization and per CI pool; most critical repositories first."
+          }
+        ]
+      }
+    },
+    {
+      "id": "advisories",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "label": "Advisory Database",
+        "layer": "external",
+        "criticality": "degradable",
+        "tech": ["GitHub Advisory DB", "OSV", "NVD"],
+        "io": {
+          "input": [{ "name": "Reports", "type": "Vulnerability disclosures from maintainers and researchers" }],
+          "output": [{ "name": "Advisories", "type": "{ id, package, ecosystem, affected ranges, fixed in }" }]
+        },
+        "responsibilities": [
+          "Says which versions of which packages are vulnerable and which version fixes them.",
+          "Gives each issue a severity score and a stable id, such as a CVE number.",
+          "Publishes updates as a feed the scheduler can follow."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Wrong affected range in an advisory",
+            "impact": "Unneeded updates, or vulnerable versions missed.",
+            "mitigation": "Combine several sources; let teams report and override false positives."
+          },
+          {
+            "scenario": "No fixed version exists yet",
+            "impact": "There is nothing to upgrade to.",
+            "mitigation": "Raise an alert instead of a pull request, with any known workaround."
+          }
+        ]
+      }
+    },
+    {
+      "id": "repos",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Repositories",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["Git", "Manifests + lockfiles", "Update config"],
+        "io": {
+          "input": [{ "name": "Pull requests", "type": "Version bump + lockfile change" }],
+          "output": [{ "name": "Contents", "type": "package.json, lockfile, config (ignore, group, reviewers)" }]
+        },
+        "responsibilities": [
+          "Hold the manifests and lockfiles that say exactly which versions are used.",
+          "Configure the bot: schedule, ignored packages, grouping, auto-merge rules.",
+          "Protect the main branch so every change passes review and checks."
+        ],
+        "failureModes": [
+          {
+            "scenario": "No lockfile",
+            "impact": "Builds pick different versions each time; updates are unpredictable.",
+            "mitigation": "Require lockfiles; the bot can add one."
+          },
+          {
+            "scenario": "Team ignores update pull requests",
+            "impact": "Known vulnerabilities stay in production past their deadline.",
+            "mitigation": "Deadlines by severity, reminders, and escalation to the team's KPIs."
+          }
+        ]
+      }
+    },
+    {
+      "id": "updater",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Updater Job",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Sandboxed container", "npm / pip / Maven / NuGet"],
+        "io": {
+          "input": [{ "name": "Job", "type": "{ repo, ecosystem, package?, targetVersion? }" }],
+          "output": [{ "name": "Change", "type": "Diff of manifest + lockfile, release notes" }]
+        },
+        "responsibilities": [
+          "Parses the manifests and lockfile for one ecosystem in one repository.",
+          "Resolves the lowest safe version that fits the repository's version rules.",
+          "Runs the real package manager in a sandbox with no secrets, so install scripts cannot steal anything."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Malicious install script in a new package version",
+            "impact": "Code runs inside the updater.",
+            "mitigation": "Disposable sandbox, no credentials, network only to package registries."
+          },
+          {
+            "scenario": "Version conflict with another dependency",
+            "impact": "No version satisfies everything.",
+            "mitigation": "Try updating the parent package too; otherwise report why, with no pull request."
+          }
+        ]
+      }
+    },
+    {
+      "id": "registries",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 480 },
+      "data": {
+        "label": "Package Registries",
+        "layer": "external",
+        "criticality": "degradable",
+        "tech": ["npm", "PyPI", "Maven Central", "NuGet", "Internal mirror"],
+        "io": {
+          "input": [{ "name": "Query", "type": "GET versions of log-lib" }],
+          "output": [{ "name": "Versions", "type": "[2.17.0, 2.17.1, 2.18.0] + metadata" }]
+        },
+        "responsibilities": [
+          "List the available versions of each package with their release notes.",
+          "Serve the package files the updater installs.",
+          "Usually sit behind a company mirror that caches and vets packages."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Registry rate-limits the bot",
+            "impact": "Jobs fail in bulk during a big advisory.",
+            "mitigation": "Cache metadata in the internal mirror; retry with backoff."
+          },
+          {
+            "scenario": "A version is pulled after release",
+            "impact": "Pull requests point to a version that no longer exists.",
+            "mitigation": "Re-resolve before merging; close and recreate the pull request."
+          }
+        ]
+      }
+    },
+    {
+      "id": "pr-service",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Pull Request Service",
+        "layer": "gateway",
+        "criticality": "degradable",
+        "tech": ["Code host API", "Per-repo limits"],
+        "io": {
+          "input": [{ "name": "Change", "type": "Diff + description + compatibility score" }],
+          "output": [{ "name": "Pull request", "type": "Opened, updated, rebased or closed" }]
+        },
+        "responsibilities": [
+          "Opens one pull request per update or group, and never duplicates an open one.",
+          "Rebases when the base branch moves and closes pull requests that newer ones replace.",
+          "Caps open bot pull requests per repository so teams are not buried."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Pull request spam",
+            "impact": "Teams mute the bot and stop merging anything.",
+            "mitigation": "Group related updates, limit open pull requests, security updates first."
+          },
+          {
+            "scenario": "Code host API limits",
+            "impact": "Pull requests stall halfway through a campaign.",
+            "mitigation": "Budget API calls per hour and resume where it stopped."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ci",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "CI Checks",
+        "layer": "processing",
+        "criticality": "critical",
+        "tech": ["Build", "Unit + integration tests", "Security scans"],
+        "io": {
+          "input": [{ "name": "Pull request", "type": "Head commit of the update" }],
+          "output": [{ "name": "Status", "type": "pass / fail per check" }]
+        },
+        "responsibilities": [
+          "Builds and tests the repository with the new version.",
+          "Runs the scanners again to confirm the vulnerability is gone.",
+          "Reports results back, which also feeds the compatibility score."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Weak tests",
+            "impact": "A breaking upgrade passes CI and fails in production.",
+            "mitigation": "Only auto-merge where coverage is good; staged rollout after merge."
+          },
+          {
+            "scenario": "Flaky tests",
+            "impact": "Good updates are blocked and people lose trust.",
+            "mitigation": "Retry once; track and quarantine flaky tests."
+          }
+        ]
+      }
+    },
+    {
+      "id": "merge",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 0 },
+      "data": {
+        "label": "Merge Policy",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Auto-merge rules", "Required reviews"],
+        "io": {
+          "input": [{ "name": "Checks", "type": "All green + update type + repo opt-in" }],
+          "output": [{ "name": "Decision", "type": "Auto-merge, or wait for a reviewer" }]
+        },
+        "responsibilities": [
+          "Merges low-risk updates (patch versions, security fixes) automatically when checks pass.",
+          "Leaves major versions and risky changes for a human.",
+          "Tracks time to merge against the deadline for each severity."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Auto-merges a bad release",
+            "impact": "Broken code reaches the main branch across many repositories.",
+            "mitigation": "Wait a few days after a release unless it is a security fix; easy bulk revert."
+          },
+          {
+            "scenario": "Nobody reviews",
+            "impact": "Deadlines are missed.",
+            "mitigation": "Reminders, then escalation to the owning team's on-call."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-adv-scheduler", "source": "advisories", "sourceHandle": "l", "target": "scheduler", "targetHandle": "r", "data": { "flow": "trigger", "payload": "new advisory: fixed in 2.17.1", "steps": [1] } },
+    { "id": "e-scheduler-updater", "source": "scheduler", "sourceHandle": "b", "target": "updater", "targetHandle": "t", "data": { "flow": "trigger", "payload": "job: repo × ecosystem", "steps": [2] } },
+    { "id": "e-repos-updater", "source": "repos", "sourceHandle": "r", "target": "updater", "targetHandle": "l", "data": { "flow": "update", "payload": "clone: manifests, lockfile, config", "steps": [3] } },
+    { "id": "e-updater-registries", "source": "updater", "sourceHandle": "b", "target": "registries", "targetHandle": "t", "data": { "flow": "update", "payload": "available versions ⇄ packages", "steps": [4], "bidirectional": true } },
+    { "id": "e-updater-pr", "source": "updater", "sourceHandle": "r", "target": "pr-service", "targetHandle": "l", "data": { "flow": "update", "payload": "diff + release notes + score", "steps": [5] } },
+    { "id": "e-pr-ci", "source": "pr-service", "sourceHandle": "r", "target": "ci", "targetHandle": "l", "data": { "flow": "review", "payload": "pull request opened → run checks", "steps": [6, 8] } },
+    { "id": "e-ci-merge", "source": "ci", "sourceHandle": "t", "target": "merge", "targetHandle": "b", "data": { "flow": "review", "payload": "all checks green", "steps": [7] } },
+    { "id": "e-merge-repos", "source": "merge", "sourceHandle": "t", "target": "repos", "targetHandle": "t", "data": { "flow": "review", "payload": "merge, or ask a reviewer", "steps": [7] } },
+    { "id": "e-repos-pr", "source": "repos", "sourceHandle": "b", "target": "pr-service", "targetHandle": "b", "data": { "flow": "review", "payload": "main moved: rebase", "steps": [8] } }
+  ]
+}
