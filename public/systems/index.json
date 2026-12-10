@@ -6,7 +6,6 @@
     { "id": "llm-serving", "title": "LLM Inference Serving", "category": "AI & Machine Learning", "file": "llm-serving.json", "description": "GPU batching, KV cache, token streaming, and autoscaling." },
     { "id": "recommendation-engine", "title": "Recommendation Engine", "category": "AI & Machine Learning", "file": "recommendation-engine.json", "description": "Candidate generation, ranking, and real-time feedback signals." },
     { "id": "ml-training-pipeline", "title": "ML Training & Feature Store", "category": "AI & Machine Learning", "file": "ml-training-pipeline.json", "description": "Offline/online features, training jobs, model registry, and deployment." },
-    { "id": "page-placements", "title": "Page Placement Optimization", "category": "AI & Machine Learning", "file": "page-placements.json", "description": "Choosing which recommendation strips to run and show on a page, in 200 ms." },
     { "id": "user-profile", "title": "Real-Time User Profile", "category": "AI & Machine Learning", "file": "user-profile.json", "description": "One shared, real-time picture of each visitor for personalization." },
     { "id": "content-moderation", "title": "Content Moderation Pipeline", "category": "AI & Machine Learning", "file": "content-moderation.json", "description": "Classifiers, human review queues, and appeals at scale." },
 
@@ -15,6 +14,7 @@
     { "id": "product-search", "title": "Product Search", "category": "Commerce & Marketplaces", "file": "product-search.json", "description": "Indexing, query parsing, relevance ranking, and facets." },
     { "id": "flash-sale", "title": "Flash Sale / Ticketing", "category": "Commerce & Marketplaces", "file": "flash-sale.json", "description": "Virtual waiting rooms, oversell prevention, and traffic spikes." },
     { "id": "sponsored-listings", "title": "Sponsored Listings Ads", "category": "Commerce & Marketplaces", "file": "sponsored-listings.json", "description": "Seller ad campaigns, ad serving, click tracking, and pay-per-sale attribution." },
+    { "id": "page-placements", "title": "Page Placement Optimization", "category": "Commerce & Marketplaces", "file": "page-placements.json", "description": "Choosing which recommendation strips to run and show on a page, in 200 ms." },
     { "id": "ride-hailing", "title": "Ride-Hailing Dispatch", "category": "Commerce & Marketplaces", "file": "ride-hailing.json", "description": "Live driver locations, geospatial matching, surge pricing, and trip state." },
     { "id": "food-delivery", "title": "Food Delivery", "category": "Commerce & Marketplaces", "file": "food-delivery.json", "description": "Order routing to restaurants, courier assignment, and ETA prediction." },
     { "id": "hotel-booking", "title": "Hotel & Travel Booking", "category": "Commerce & Marketplaces", "file": "hotel-booking.json", "description": "Availability search, inventory holds, and supplier integrations." },
