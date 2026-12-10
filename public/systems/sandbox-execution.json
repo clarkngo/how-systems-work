@@ -1,0 +1,255 @@
+{
+  "schemaVersion": 1,
+  "id": "sandbox-execution",
+  "title": "Sandboxed Code Execution",
+  "summary": "AI agents, CI jobs from forks and online code runners all have the same problem: they need to run code nobody has reviewed. A sandbox runs it somewhere it cannot hurt anything. Each run gets its own throwaway micro virtual machine with tight CPU, memory and time limits, no credentials, and a network that only reaches an approved list. When the run ends, the machine is destroyed and never reused. A pool of machines that are already booted keeps that safety from costing seconds per run.",
+  "flows": {
+    "run": { "label": "Run", "color": "#38bdf8" },
+    "contain": { "label": "Containment", "color": "#f87171" },
+    "result": { "label": "Results", "color": "#34d399" }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "Untrusted code needs to run", "text": "An AI fix agent has written a patch for a repository and wants to run its tests. Nobody has reviewed the code, the patch or the test scripts, so they must not run anywhere that matters." },
+    { "step": 2, "title": "Take a warm machine", "text": "The sandbox API takes a micro virtual machine that is already booted from the warm pool. That takes about 150 ms instead of several seconds, and the pool boots a replacement in the background." },
+    { "step": 3, "title": "Load the code, set the limits", "text": "A snapshot of the repository and the patch are copied in. The run gets 2 CPUs, 4 GB of memory, 10 minutes, a read-only base image, no access to the host's files and no credentials at all." },
+    { "step": 4, "title": "Network: deny by default", "text": "All traffic goes through an egress proxy that only allows approved package registries. The cloud metadata address and internal services are blocked, so the code cannot steal credentials or reach anything inside." },
+    { "step": 5, "title": "Run and record", "text": "The tests run. Output, exit codes and test results stream to the results store as they happen, so even a run that hangs leaves logs behind." },
+    { "step": 6, "title": "Kill and destroy", "text": "When the run ends, or hits any limit, the machine is destroyed. It is never reused, so nothing one run leaves behind can affect the next." },
+    { "step": 7, "title": "Hand back the result", "text": "The caller gets the results: 212 tests passed, 0 failed. The agent can now open its pull request with evidence that the fix works." }
+  ],
+  "nodes": [
+    {
+      "id": "caller",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Agents & CI Jobs",
+        "layer": "client",
+        "criticality": "degradable",
+        "tech": ["AI agents", "CI from forks", "Code runners"],
+        "io": {
+          "input": [{ "name": "Result", "type": "Exit code, test results, logs" }],
+          "output": [{ "name": "Run request", "type": "{ image, files, command, limits }" }]
+        },
+        "responsibilities": [
+          "Asks for code to be run, with the files and command it needs.",
+          "Never gets a shell on a shared machine.",
+          "Decides what to do with the result."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Caller passes its own credentials into the run",
+            "impact": "The untrusted code can use them.",
+            "mitigation": "The API rejects secrets in requests; runs get no credentials by default."
+          },
+          {
+            "scenario": "Agent retries a failing run forever",
+            "impact": "Burns capacity for everyone.",
+            "mitigation": "Per-caller quotas and a retry budget."
+          }
+        ]
+      }
+    },
+    {
+      "id": "api",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Sandbox API",
+        "layer": "gateway",
+        "criticality": "critical",
+        "tech": ["Scheduler", "Quotas", "Audit log"],
+        "io": {
+          "input": [{ "name": "Run request", "type": "Files + command + limits" }],
+          "output": [{ "name": "Run", "type": "Assigned to a fresh machine" }]
+        },
+        "responsibilities": [
+          "Checks the caller's identity, quota and requested limits.",
+          "Takes a warm machine from the pool and starts the run in it.",
+          "Logs who ran what, where and for how long."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Pool is empty during a spike",
+            "impact": "Runs wait for machines to boot.",
+            "mitigation": "Size the pool on demand forecasts; queue with clear wait times."
+          },
+          {
+            "scenario": "Caller asks for huge limits",
+            "impact": "One run takes a whole host.",
+            "mitigation": "Maximum limits per caller type."
+          }
+        ]
+      }
+    },
+    {
+      "id": "pool",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 0 },
+      "data": {
+        "label": "Warm Machine Pool",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Pre-booted microVMs", "Snapshots"],
+        "io": {
+          "input": [{ "name": "Claim", "type": "Need a Linux sandbox" }],
+          "output": [{ "name": "Machine", "type": "Booted, clean microVM" }]
+        },
+        "responsibilities": [
+          "Keeps clean machines booted and ready.",
+          "Boots replacements in the background as machines are taken.",
+          "Restores machines from a snapshot so they start in milliseconds."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Same snapshot reused for every machine",
+            "impact": "Random numbers and IDs repeat between runs.",
+            "mitigation": "Re-seed randomness and regenerate IDs after restoring."
+          },
+          {
+            "scenario": "Base image falls behind on patches",
+            "impact": "Known kernel bugs make escaping easier.",
+            "mitigation": "Rebuild images on every security update."
+          }
+        ]
+      }
+    },
+    {
+      "id": "sandbox",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "MicroVM Sandbox",
+        "layer": "processing",
+        "criticality": "critical",
+        "tech": ["Firecracker / gVisor-style isolation", "cgroups", "seccomp"],
+        "io": {
+          "input": [{ "name": "Run", "type": "Files + command" }],
+          "output": [{ "name": "Output", "type": "Logs, exit code, artifacts" }]
+        },
+        "responsibilities": [
+          "Runs the code in its own small virtual machine with its own kernel.",
+          "Enforces CPU, memory, disk and time limits.",
+          "Is destroyed after one run and never reused."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Escape through a kernel or hypervisor bug",
+            "impact": "Code reaches the host and other runs.",
+            "mitigation": "Layers of isolation (VM, then syscall filter, then an unprivileged user); patch quickly; no secrets on hosts."
+          },
+          {
+            "scenario": "Fork bomb or memory blowup",
+            "impact": "The run starves its neighbors.",
+            "mitigation": "Hard limits per machine; kill on breach."
+          }
+        ]
+      }
+    },
+    {
+      "id": "egress",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Egress Proxy",
+        "layer": "gateway",
+        "criticality": "critical",
+        "tech": ["Allowlist", "DNS filtering"],
+        "io": {
+          "input": [{ "name": "Outbound", "type": "Any connection from a sandbox" }],
+          "output": [{ "name": "Decision", "type": "Allowed registries only; everything else dropped" }]
+        },
+        "responsibilities": [
+          "Is the only way out of the sandbox.",
+          "Allows approved package registries and nothing else.",
+          "Blocks the cloud metadata address and internal networks."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Allowlist too broad (any domain on a big cloud)",
+            "impact": "Code can upload stolen data to a bucket it controls.",
+            "mitigation": "Exact hostnames; log and alert on blocked attempts."
+          },
+          {
+            "scenario": "Data smuggled out through DNS lookups",
+            "impact": "Secrets leak slowly.",
+            "mitigation": "Sandbox resolves names only through the proxy's filtered DNS."
+          }
+        ]
+      }
+    },
+    {
+      "id": "registries",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 0 },
+      "data": {
+        "label": "Approved Registries",
+        "layer": "external",
+        "criticality": "degradable",
+        "tech": ["Package mirror", "Internal artifact feed"],
+        "io": {
+          "input": [{ "name": "Download", "type": "Package name + version" }],
+          "output": [{ "name": "Package", "type": "Vetted package bytes" }]
+        },
+        "responsibilities": [
+          "Serves the dependencies tests need.",
+          "Is a vetted internal mirror, not the open internet.",
+          "Caches packages so runs are fast and repeatable."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Mirror is down",
+            "impact": "Every run that needs packages fails.",
+            "mitigation": "Bake common dependencies into images; replicate the mirror."
+          },
+          {
+            "scenario": "Malicious package on the mirror",
+            "impact": "Runs install it, but it is still trapped in the sandbox.",
+            "mitigation": "Supply chain checks on the mirror; the sandbox limits the damage."
+          }
+        ]
+      }
+    },
+    {
+      "id": "results",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 480 },
+      "data": {
+        "label": "Results & Logs",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["Object storage", "Log stream"],
+        "io": {
+          "input": [{ "name": "Stream", "type": "stdout, stderr, test reports" }],
+          "output": [{ "name": "Result", "type": "Summary + links to full logs" }]
+        },
+        "responsibilities": [
+          "Receives output while the run is happening.",
+          "Keeps logs even when a run is killed.",
+          "Treats everything from the sandbox as untrusted data."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Huge output",
+            "impact": "Storage fills; the viewer crashes.",
+            "mitigation": "Cap output size per run; truncate with a note."
+          },
+          {
+            "scenario": "Output contains instructions aimed at the agent",
+            "impact": "Prompt injection from test output.",
+            "mitigation": "The agent treats output as data, never as instructions."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-caller-api", "source": "caller", "sourceHandle": "r", "target": "api", "targetHandle": "l", "data": { "flow": "run", "payload": "run tests ⇄ 212 passed", "steps": [1, 7], "bidirectional": true } },
+    { "id": "e-api-pool", "source": "api", "sourceHandle": "t", "target": "pool", "targetHandle": "b", "data": { "flow": "run", "payload": "claim warm microVM (~150 ms)", "steps": [2], "bidirectional": true } },
+    { "id": "e-api-sandbox", "source": "api", "sourceHandle": "r", "target": "sandbox", "targetHandle": "l", "data": { "flow": "contain", "payload": "files + command, 2 CPU / 4 GB / 10 min", "steps": [3, 6] } },
+    { "id": "e-sandbox-egress", "source": "sandbox", "sourceHandle": "r", "target": "egress", "targetHandle": "l", "data": { "flow": "contain", "payload": "all traffic, deny by default", "steps": [4], "bidirectional": true } },
+    { "id": "e-egress-registries", "source": "egress", "sourceHandle": "t", "target": "registries", "targetHandle": "b", "data": { "flow": "contain", "payload": "allowed: package downloads", "steps": [4], "bidirectional": true } },
+    { "id": "e-sandbox-results", "source": "sandbox", "sourceHandle": "b", "target": "results", "targetHandle": "t", "data": { "flow": "result", "payload": "logs + test reports, streamed", "steps": [5] } },
+    { "id": "e-results-api", "source": "results", "sourceHandle": "l", "target": "api", "targetHandle": "b", "data": { "flow": "result", "payload": "summary + log links", "steps": [7] } }
+  ]
+}

@@ -1,0 +1,256 @@
+{
+  "schemaVersion": 1,
+  "id": "relational-db",
+  "title": "Relational Database Internals",
+  "summary": "What actually happens inside a database like PostgreSQL or SQL Server when you run a transaction. A planner picks how to find the rows, usually through a B-tree index. A buffer pool keeps hot pages in memory. MVCC lets readers and writers work at the same time without blocking each other. The write-ahead log makes COMMIT durable: the change is safely on disk in the log before you get an answer, and the data files can catch up later. The same log, streamed to another machine, becomes a read replica.",
+  "flows": {
+    "query": { "label": "Query", "color": "#38bdf8" },
+    "durability": { "label": "Durability", "color": "#fbbf24" },
+    "replication": { "label": "Replication", "color": "#a78bfa" }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "A transaction starts", "text": "The app moves $50 between two accounts: BEGIN, two UPDATEs, COMMIT. Either both happen or neither does." },
+    { "step": 2, "title": "Plan the query", "text": "The connection pooler hands the request a ready connection. The planner parses the SQL and uses table statistics to choose a plan: look up each account through the primary key index, not scan 50 million rows." },
+    { "step": 3, "title": "Find the page", "text": "The executor walks the B-tree index to the 8 KB page holding the row. If the page is in the buffer pool, that takes microseconds; if not, it is read from disk and cached." },
+    { "step": 4, "title": "Write a new version", "text": "With MVCC, an UPDATE writes a new version of the row and locks only that row. Readers that started earlier keep seeing the old version, so reads never wait for writes." },
+    { "step": 5, "title": "COMMIT means it is in the log", "text": "Before saying 'committed', the database appends the change to the write-ahead log and forces it to disk. That one sequential write is what makes the transaction durable." },
+    { "step": 6, "title": "Data files catch up later", "text": "Changed pages stay in memory and are written to the data files in the background at checkpoints. After a crash, the database replays the log from the last checkpoint and nothing committed is lost." },
+    { "step": 7, "title": "Stream the log to a replica", "text": "The same log records are streamed to a replica, which replays them to stay a copy of the primary, usually less than a second behind." },
+    { "step": 8, "title": "Send reports to the replica", "text": "Read-only reports go to the replica so they do not slow down the primary. They may see data a moment old, which is fine for a report but not for reading your own just-written balance." }
+  ],
+  "nodes": [
+    {
+      "id": "app",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Application",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["SQL", "ORM", "Driver"],
+        "io": {
+          "input": [{ "name": "Result", "type": "Rows or COMMIT OK" }],
+          "output": [{ "name": "Transaction", "type": "BEGIN; UPDATE …; UPDATE …; COMMIT;" }]
+        },
+        "responsibilities": [
+          "Groups changes that must happen together in one transaction.",
+          "Uses parameterized queries, never pasted strings.",
+          "Retries transactions that fail because of a conflict or deadlock."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Long transaction left open",
+            "impact": "Old row versions cannot be cleaned up and locks are held.",
+            "mitigation": "Statement and idle-in-transaction timeouts."
+          },
+          {
+            "scenario": "N+1 queries from an ORM",
+            "impact": "A page load makes hundreds of round trips.",
+            "mitigation": "Load related rows in one query; watch query counts per request."
+          }
+        ]
+      }
+    },
+    {
+      "id": "pooler",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Connection Pooler",
+        "layer": "gateway",
+        "criticality": "critical",
+        "tech": ["PgBouncer-style pool"],
+        "io": {
+          "input": [{ "name": "Requests", "type": "Thousands of app connections" }],
+          "output": [{ "name": "Connections", "type": "A few hundred real database connections" }]
+        },
+        "responsibilities": [
+          "Shares a small number of real connections among many app instances.",
+          "Sends writes to the primary and read-only traffic to replicas.",
+          "Queues requests when all connections are busy."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Too many direct connections",
+            "impact": "Each uses memory on the database; it slows down or refuses more.",
+            "mitigation": "Every app goes through the pooler; cap connections."
+          },
+          {
+            "scenario": "Read sent to a lagging replica",
+            "impact": "A user does not see what they just saved.",
+            "mitigation": "Read your own writes from the primary for a short time after writing."
+          }
+        ]
+      }
+    },
+    {
+      "id": "planner",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Query Planner & Executor",
+        "layer": "processing",
+        "criticality": "critical",
+        "tech": ["Cost-based optimizer", "MVCC", "Row locks"],
+        "io": {
+          "input": [{ "name": "SQL", "type": "UPDATE accounts SET … WHERE id = $1" }],
+          "output": [{ "name": "Plan", "type": "Index scan on accounts_pkey → update 1 row" }]
+        },
+        "responsibilities": [
+          "Chooses the cheapest plan using statistics about the data.",
+          "Runs it, writing new row versions and taking row locks.",
+          "Detects deadlocks and cancels one of the transactions."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Stale statistics",
+            "impact": "Planner picks a full table scan; a 2 ms query takes 2 minutes.",
+            "mitigation": "Regular analyze; alert on plan changes for key queries."
+          },
+          {
+            "scenario": "Missing index",
+            "impact": "Every lookup reads the whole table.",
+            "mitigation": "Review slow-query logs; add indexes for common filters."
+          }
+        ]
+      }
+    },
+    {
+      "id": "buffer",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Buffer Pool",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Shared memory", "Page cache"],
+        "io": {
+          "input": [{ "name": "Page request", "type": "Table page or index page" }],
+          "output": [{ "name": "Page", "type": "8 KB page from memory" }]
+        },
+        "responsibilities": [
+          "Keeps the most used pages in memory.",
+          "Holds changed ('dirty') pages until a checkpoint writes them.",
+          "Evicts the least used pages when it is full."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Working set bigger than memory",
+            "impact": "Constant disk reads; queries slow down sharply.",
+            "mitigation": "More memory, better indexes, or archive old data."
+          },
+          {
+            "scenario": "One big scan pushes hot pages out",
+            "impact": "Everything else gets slower afterwards.",
+            "mitigation": "Scans use a small separate ring of buffers."
+          }
+        ]
+      }
+    },
+    {
+      "id": "wal",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 480 },
+      "data": {
+        "label": "Write-Ahead Log",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Append-only log", "fsync"],
+        "io": {
+          "input": [{ "name": "Change", "type": "Log record for each modification" }],
+          "output": [{ "name": "Durable", "type": "COMMIT acknowledged after flush" }]
+        },
+        "responsibilities": [
+          "Records every change before it reaches the data files.",
+          "Is flushed to disk on COMMIT: one fast, sequential write.",
+          "Is replayed after a crash and streamed to replicas."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Disk lies about flushing (write cache without battery)",
+            "impact": "Committed transactions lost in a power cut.",
+            "mitigation": "Disks with power-loss protection; never turn off fsync."
+          },
+          {
+            "scenario": "Log disk fills up",
+            "impact": "The database stops accepting writes.",
+            "mitigation": "Archive old log segments; alert on replicas holding the log back."
+          }
+        ]
+      }
+    },
+    {
+      "id": "datafiles",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 480 },
+      "data": {
+        "label": "Data Files & B-tree Indexes",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Heap tables", "B-trees", "Vacuum"],
+        "io": {
+          "input": [{ "name": "Checkpoint", "type": "Dirty pages written back" }],
+          "output": [{ "name": "Pages", "type": "Read into the buffer pool on a miss" }]
+        },
+        "responsibilities": [
+          "Stores tables and indexes in fixed-size pages on disk.",
+          "B-tree indexes find any row in a few page reads, even among billions.",
+          "Background cleanup removes row versions no transaction can still see."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Cleanup falls behind",
+            "impact": "Tables bloat with dead rows; everything slows.",
+            "mitigation": "Tune cleanup; avoid long-open transactions."
+          },
+          {
+            "scenario": "Too many indexes",
+            "impact": "Every write updates all of them; writes slow down.",
+            "mitigation": "Drop unused indexes; index for real queries."
+          }
+        ]
+      }
+    },
+    {
+      "id": "replica",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 480 },
+      "data": {
+        "label": "Read Replica",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["Streaming replication", "Hot standby"],
+        "io": {
+          "input": [{ "name": "Log stream", "type": "WAL records from the primary" }],
+          "output": [{ "name": "Reads", "type": "Query results, slightly behind" }]
+        },
+        "responsibilities": [
+          "Replays the primary's log to stay a near-exact copy.",
+          "Serves read-only queries such as reports.",
+          "Can be promoted to primary if the primary fails."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Replication lag grows",
+            "impact": "Reads return old data; failover would lose recent writes.",
+            "mitigation": "Alert on lag; synchronous replication for data that must not be lost."
+          },
+          {
+            "scenario": "Two primaries after a failover (split brain)",
+            "impact": "Writes go to both and the data diverges.",
+            "mitigation": "Fence the old primary before promoting; one leader decided by consensus."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-app-pooler", "source": "app", "sourceHandle": "r", "target": "pooler", "targetHandle": "l", "data": { "flow": "query", "payload": "BEGIN … COMMIT ⇄ OK", "steps": [1, 5], "bidirectional": true } },
+    { "id": "e-pooler-planner", "source": "pooler", "sourceHandle": "r", "target": "planner", "targetHandle": "l", "data": { "flow": "query", "payload": "SQL on a pooled connection", "steps": [2], "bidirectional": true } },
+    { "id": "e-planner-buffer", "source": "planner", "sourceHandle": "r", "target": "buffer", "targetHandle": "l", "data": { "flow": "query", "payload": "get page ⇄ new row version", "steps": [3, 4], "bidirectional": true } },
+    { "id": "e-buffer-datafiles", "source": "buffer", "sourceHandle": "b", "target": "datafiles", "targetHandle": "t", "data": { "flow": "durability", "payload": "page miss ⇄ checkpoint", "steps": [3, 6], "bidirectional": true } },
+    { "id": "e-planner-wal", "source": "planner", "sourceHandle": "b", "target": "wal", "targetHandle": "t", "data": { "flow": "durability", "payload": "log record, fsync on COMMIT", "steps": [5, 6] } },
+    { "id": "e-wal-replica", "source": "wal", "sourceHandle": "l", "target": "replica", "targetHandle": "r", "data": { "flow": "replication", "payload": "stream log records", "steps": [7] } },
+    { "id": "e-pooler-replica", "source": "pooler", "sourceHandle": "b", "target": "replica", "targetHandle": "t", "data": { "flow": "replication", "payload": "read-only reports", "steps": [8], "bidirectional": true } }
+  ]
+}
