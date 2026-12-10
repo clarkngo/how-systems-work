@@ -11,6 +11,7 @@ import ProgressPage from './components/ProgressPage';
 import Tour from './components/Tour';
 import { buildStage, hasBuildup } from './lib/buildup';
 import { PATH_SYSTEMS } from './lib/path';
+import { TRACKS, trackById, trackSystems, activeTrackId, setActiveTrack } from './lib/tracks';
 import { saveBuildStage, tourDone } from './lib/progress';
 import { techById } from './lib/tech';
 import { LAYERS } from './lib/layers';
@@ -43,15 +44,17 @@ export default function App() {
   // Pages that aren't a system: the welcome page (#/ or no hash, i.e. a first visit), one
   // page per kind of part (#/part/storage) and per technology (#/tech/kafka), and the
   // glossary (#/glossary), the learning path (#/path), patterns (#/pattern, #/pattern/cache)
-  // and progress (#/progress). An unknown kind or technology falls back to the welcome page.
-  const onPage = ['', 'part', 'tech', 'glossary', 'path', 'pattern', 'progress'].includes(route.id);
+  // progress (#/progress) and study tracks (#/track/<id>). An unknown kind or technology
+  // falls back to the welcome page; an unknown track to the first one.
+  const onPage = ['', 'part', 'tech', 'glossary', 'path', 'pattern', 'progress', 'track'].includes(route.id);
   const glossary = route.id === 'glossary';
   const pathPage = route.id === 'path';
+  const track = route.id === 'track' ? trackById[route.track] ?? TRACKS[0] : null;
   const patternPage = route.id === 'pattern';
   const progressPage = route.id === 'progress';
   const partLayer = route.id === 'part' && LAYERS[route.part] ? route.part : null;
   const techId = route.id === 'tech' && techById[route.tech] ? route.tech : null;
-  const home = onPage && !partLayer && !techId && !glossary && !pathPage && !patternPage && !progressPage;
+  const home = onPage && !partLayer && !techId && !glossary && !pathPage && !track && !patternPage && !progressPage;
   const entry = onPage ? null : available.find((s) => s.id === route.id) ?? available[0];
   const system = useSystem(entry?.file);
   // The system data on screen belongs to the current entry (not still the previous one loading out).
@@ -174,10 +177,14 @@ export default function App() {
     setBuildIndex(0);
     navigate(id);
   };
-  // After finishing a system on the learning path, the next one on it.
-  const pathIndex = PATH_SYSTEMS.findIndex((s) => s.id === entry?.id);
-  const nextPathId = pathIndex >= 0 ? PATH_SYSTEMS[pathIndex + 1]?.id : null;
+  // After finishing a system, the next one on the track it was opened from, else on the learning path.
+  const activeTrack = trackById[activeTrackId()];
+  const inTrack = activeTrack && trackSystems(activeTrack).some((s) => s.id === entry?.id);
+  const order = inTrack ? trackSystems(activeTrack) : PATH_SYSTEMS;
+  const pathIndex = order.findIndex((s) => s.id === entry?.id);
+  const nextPathId = pathIndex >= 0 ? order[pathIndex + 1]?.id : null;
   const nextSystem = nextPathId ? available.find((s) => s.id === nextPathId) : null;
+  const pathInfo = inTrack ? { name: activeTrack.title, href: `#/track/${activeTrack.id}`, next: 'Next on the track' } : { name: 'learning path', href: '#/path', next: 'Next on the path' };
   const learnProps = learnMode
     ? {
         learn: {
@@ -188,6 +195,7 @@ export default function App() {
             setDrillMode(true);
           },
           onPath: pathIndex >= 0,
+          path: pathInfo,
           nextSystem: nextSystem && { title: nextSystem.title, open: () => openSystem(nextSystem.id, 'learn') },
         },
       }
@@ -464,7 +472,31 @@ export default function App() {
 
       {pathPage ? (
         catalog.data ? (
-          <PathPage systems={catalog.data.systems} index={searchIndex.data} onLearn={(id) => openSystem(id, 'learn')} onBuild={(id) => openSystem(id, 'build')} />
+          <PathPage
+            systems={catalog.data.systems}
+            index={searchIndex.data}
+            onLearn={(id) => {
+              setActiveTrack(null);
+              openSystem(id, 'learn');
+            }}
+            onBuild={(id) => openSystem(id, 'build')}
+          />
+        ) : (
+          <Message>Loading…</Message>
+        )
+      ) : track ? (
+        catalog.data ? (
+          <PathPage
+            key={track.id}
+            track={track}
+            systems={catalog.data.systems}
+            index={searchIndex.data}
+            onLearn={(id) => {
+              setActiveTrack(track.id);
+              openSystem(id, 'learn');
+            }}
+            onBuild={(id) => openSystem(id, 'build')}
+          />
         ) : (
           <Message>Loading…</Message>
         )

@@ -58,6 +58,7 @@
     { "id": "message-queue", "title": "Message Queue", "category": "Infrastructure", "file": "message-queue.json", "description": "Delivery guarantees, consumer groups, retries, and dead-letter queues." },
     { "id": "db-event-bus", "title": "Database-Backed Event Bus", "category": "Infrastructure", "file": "db-event-bus.json", "description": "Events written in the same transaction, polled, retried, and delayed." },
     { "id": "observability", "title": "Observability Stack", "category": "Infrastructure", "file": "observability.json", "description": "Logs, metrics, and traces from collection to alerting." },
+    { "id": "incident-response", "title": "Incident Response & On-Call", "category": "Infrastructure", "file": "incident-response.json", "description": "Alerts, paging, the on-call DRI, mitigate-first, and blameless postmortems." },
     { "id": "object-storage", "title": "Object Storage", "category": "Infrastructure", "file": "object-storage.json", "description": "Metadata service, erasure coding, replication, and multipart upload." },
     { "id": "job-scheduler", "title": "Distributed Job Scheduler", "category": "Infrastructure", "file": "job-scheduler.json", "description": "Cron at scale: leases, exactly-once triggering, and retries." },
     { "id": "feature-flags", "title": "Feature Flags", "category": "Infrastructure", "file": "feature-flags.json", "description": "Flag evaluation, targeting rules, streaming updates, and kill switches." },

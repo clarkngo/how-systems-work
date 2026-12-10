@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react';
-import { ArrowRight, BarChart3, CheckCircle2, GraduationCap, Hammer, PlayCircle, Repeat, Route, Siren } from 'lucide-react';
+import { ArrowRight, BarChart3, CheckCircle2, GraduationCap, Hammer, PlayCircle, Repeat, Route, ShieldCheck, Siren } from 'lucide-react';
 import SectionNav from './SectionNav';
 import { LAYERS } from '../lib/layers';
 import { loadProgress } from '../lib/learn';
@@ -7,6 +7,7 @@ import { PARTS } from '../lib/parts';
 import { TECH } from '../lib/tech';
 import { PATTERNS } from '../lib/patterns';
 import { PATH_SYSTEMS } from '../lib/path';
+import { TRACKS } from '../lib/tracks';
 import { BUILDUPS } from '../lib/buildup';
 
 // Systems newcomers already use every day, in the order to meet them.
@@ -101,6 +102,12 @@ export default function Welcome({ systems, index, onLearn, onBuild, onOpen }) {
               <Route size={14} />
               The learning path
             </a>
+            {TRACKS.map((t) => (
+              <a key={t.id} href={`#/track/${t.id}`} className="flex items-center gap-1 text-sm text-sky-400 hover:text-sky-300">
+                <ShieldCheck size={14} />
+                Track: {t.title}
+              </a>
+            ))}
             <a href="#/glossary" className="text-sm text-sky-400 hover:text-sky-300">
               Stuck on a word? Glossary
             </a>
