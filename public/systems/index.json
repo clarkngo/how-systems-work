@@ -36,6 +36,8 @@
     { "id": "supply-chain", "title": "Software Supply Chain Security", "category": "Security & Identity", "file": "supply-chain.json", "description": "Vetted dependencies, isolated builds, SBOMs, signing, and deploy-time verification." },
     { "id": "secret-scanning", "title": "Secret Scanning & Leak Response", "category": "Security & Identity", "file": "secret-scanning.json", "description": "Push protection, history scans, validity checks, and revoking leaked credentials." },
     { "id": "policy-guardrails", "title": "Policy-as-Code Guardrails", "category": "Security & Identity", "file": "policy-guardrails.json", "description": "Security rules as code, checked on every repo, rolled out from audit to enforce." },
+    { "id": "pki", "title": "PKI & Certificate Lifecycle", "category": "Security & Identity", "file": "pki.json", "description": "Offline roots, HSM-backed intermediates, short-lived certs, mutual TLS, and revocation." },
+    { "id": "sandbox-execution", "title": "Sandboxed Code Execution", "category": "Security & Identity", "file": "sandbox-execution.json", "description": "Throwaway microVMs with hard limits and deny-by-default network for untrusted code." },
 
     { "id": "crm-pipeline", "title": "CRM Data Pipeline", "category": "Data & Analytics", "file": "crm-pipeline.json", "description": "Product events and CRM changes unified into a customer profile and synced back to sales." },
     { "id": "clickstream-analytics", "title": "Real-Time Analytics", "category": "Data & Analytics", "file": "clickstream-analytics.json", "description": "Stream processing, windowed aggregations, and OLAP dashboards." },
@@ -59,6 +61,8 @@
     { "id": "distributed-build", "title": "Distributed Build & Remote Cache", "category": "Infrastructure", "file": "distributed-build.json", "description": "Hash every build step, reuse cached results, run the rest on remote workers." },
     { "id": "code-search", "title": "Code Search & Indexing", "category": "Infrastructure", "file": "code-search.json", "description": "Trigram indexes over every repo for instant search and find-every-call-site queries." },
     { "id": "distributed-cache", "title": "Distributed Cache", "category": "Infrastructure", "file": "distributed-cache.json", "description": "Cache-aside, sharding, eviction, and thundering-herd protection." },
+    { "id": "relational-db", "title": "Relational Database Internals", "category": "Infrastructure", "file": "relational-db.json", "description": "Query planning, B-trees, buffer pool, MVCC, write-ahead log, and read replicas." },
+    { "id": "kv-store", "title": "Distributed Key-Value Store", "category": "Infrastructure", "file": "kv-store.json", "description": "Consistent hashing, quorum reads and writes, hinted handoff, and anti-entropy repair." },
     { "id": "message-queue", "title": "Message Queue", "category": "Infrastructure", "file": "message-queue.json", "description": "Delivery guarantees, consumer groups, retries, and dead-letter queues." },
     { "id": "db-event-bus", "title": "Database-Backed Event Bus", "category": "Infrastructure", "file": "db-event-bus.json", "description": "Events written in the same transaction, polled, retried, and delayed." },
     { "id": "observability", "title": "Observability Stack", "category": "Infrastructure", "file": "observability.json", "description": "Logs, metrics, and traces from collection to alerting." },

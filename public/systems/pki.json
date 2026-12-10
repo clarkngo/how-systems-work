@@ -1,0 +1,289 @@
+{
+  "schemaVersion": 1,
+  "id": "pki",
+  "title": "PKI & Certificate Lifecycle",
+  "summary": "Inside a large company, services prove who they are to each other with certificates, just as websites do to browsers. A public key infrastructure (PKI) issues those certificates, and the lifecycle is where most of the risk lives: keys that leak, certificates nobody renews, revocations nobody checks. Modern PKI keeps root keys offline, generates each private key on the machine that uses it, and makes certificates short-lived and automatically renewed. Then a stolen key is useful for days, not years, and expiry stops being a surprise outage.",
+  "flows": {
+    "issue": { "label": "Issue", "color": "#fbbf24" },
+    "use": { "label": "Use (mutual TLS)", "color": "#38bdf8" },
+    "revoke": { "label": "Track & revoke", "color": "#f87171", "animated": false }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "A service needs an identity", "text": "A new instance of the payments API starts and needs a certificate for api.payments.internal, so it can use mutual TLS with other services. Its certificate agent generates a private key locally. The key never leaves that machine." },
+    { "step": 2, "title": "Ask for a certificate", "text": "The agent sends a certificate signing request (CSR) with proof of the workload's identity, such as a token signed by the platform it runs on. No shared password is involved." },
+    { "step": 3, "title": "Check policy, then sign", "text": "The issuance service checks that this workload may use this name, then the intermediate CA signs the certificate with a key held in a hardware security module. The root CA stays offline and only signs intermediates, every few years." },
+    { "step": 4, "title": "Short-lived, and recorded", "text": "The certificate is valid for 7 days, not 2 years. Every issued certificate is recorded in the inventory with its owner and expiry." },
+    { "step": 5, "title": "Prove identity both ways", "text": "When the payments API calls the ledger service, each side presents its certificate. Each checks the other's chain up to the trusted root, the name and the expiry. Now both know exactly who they are talking to." },
+    { "step": 6, "title": "Renew automatically", "text": "At two-thirds of its lifetime, the agent gets a new certificate and reloads it without restarting the service. People never renew certificates by hand." },
+    { "step": 7, "title": "Revoke if a key leaks", "text": "If a key is compromised, its certificate is revoked and the CA publishes that. Peers check revocation status. Since revocation checks often fail open, the short lifetime is the real safety net." },
+    { "step": 8, "title": "Catch what is not automated", "text": "The inventory alerts on certificates close to expiry that are not being renewed automatically. Expired certificates are one of the most common causes of outages." }
+  ],
+  "nodes": [
+    {
+      "id": "service",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Service Workload",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["Any service", "TLS library"],
+        "io": {
+          "input": [{ "name": "Certificate", "type": "cert.pem + key.pem from the agent" }],
+          "output": [{ "name": "TLS", "type": "Presents its certificate on every connection" }]
+        },
+        "responsibilities": [
+          "Uses its certificate to prove its identity to every service it calls, and to every caller.",
+          "Reloads a renewed certificate without restarting.",
+          "Rejects peers whose certificate does not check out."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Certificate verification turned off 'temporarily'",
+            "impact": "Anyone on the network can pretend to be the other service.",
+            "mitigation": "Never disable verification in code; a policy check fails builds that do."
+          },
+          {
+            "scenario": "Service caches the certificate forever",
+            "impact": "It keeps serving the old one and breaks at expiry.",
+            "mitigation": "Watch the file and reload; test rotation in staging."
+          }
+        ]
+      }
+    },
+    {
+      "id": "agent",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Certificate Agent",
+        "layer": "processing",
+        "criticality": "critical",
+        "tech": ["Sidecar / node agent", "ACME client", "SPIFFE-style identity"],
+        "io": {
+          "input": [{ "name": "Identity", "type": "Platform-signed workload token" }],
+          "output": [{ "name": "CSR", "type": "Public key + requested names, signed with the new private key" }]
+        },
+        "responsibilities": [
+          "Generates the private key on the machine, so it never travels.",
+          "Requests a certificate with proof of the workload's identity.",
+          "Renews at two-thirds of the lifetime and hands the new certificate to the service."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Agent cannot reach the CA",
+            "impact": "Certificates expire and services stop talking to each other.",
+            "mitigation": "Renew early (at two-thirds), retry with backoff, and alert long before expiry."
+          },
+          {
+            "scenario": "Private key written somewhere readable",
+            "impact": "Other processes can steal it.",
+            "mitigation": "Memory or a protected file readable only by the service; hardware-backed keys where possible."
+          }
+        ]
+      }
+    },
+    {
+      "id": "issuer",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Issuance Service",
+        "layer": "gateway",
+        "criticality": "critical",
+        "tech": ["ACME", "Registration authority", "Policy engine"],
+        "io": {
+          "input": [{ "name": "Request", "type": "CSR + identity proof" }],
+          "output": [{ "name": "Certificate", "type": "Signed, 7-day certificate" }]
+        },
+        "responsibilities": [
+          "Verifies who is asking, from the workload identity, not a shared secret.",
+          "Checks policy: may this workload have this name?",
+          "Sets a short lifetime and records every certificate it issues."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Weak policy",
+            "impact": "One compromised service gets a certificate for another's name.",
+            "mitigation": "Names tied to identity in the service catalog; no wildcards by default."
+          },
+          {
+            "scenario": "Issuance outage",
+            "impact": "New instances cannot start; renewals pile up.",
+            "mitigation": "Several issuers in several regions; lifetimes long enough to ride out an outage."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ica",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Intermediate CA",
+        "layer": "processing",
+        "criticality": "critical",
+        "tech": ["HSM-backed key", "Signing service"],
+        "io": {
+          "input": [{ "name": "To sign", "type": "Approved certificate contents" }],
+          "output": [{ "name": "Signature", "type": "Certificate chaining up to the root" }]
+        },
+        "responsibilities": [
+          "Signs day-to-day certificates with a key that never leaves the HSM.",
+          "Publishes revocation information for what it signed.",
+          "Can be replaced by the root if it is ever compromised."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Intermediate key compromised",
+            "impact": "An attacker can issue trusted certificates for anything.",
+            "mitigation": "HSM, strict access, audit; the root revokes it and a new intermediate is issued."
+          },
+          {
+            "scenario": "HSM capacity exhausted",
+            "impact": "Signing slows during mass renewals.",
+            "mitigation": "Several intermediates and HSMs; spread renewals out with random offsets."
+          }
+        ]
+      }
+    },
+    {
+      "id": "root",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 0 },
+      "data": {
+        "label": "Offline Root CA",
+        "layer": "storage",
+        "criticality": "async",
+        "tech": ["Air-gapped HSM", "Key ceremony"],
+        "io": {
+          "input": [{ "name": "Ceremony", "type": "Sign a new intermediate (every few years)" }],
+          "output": [{ "name": "Trust anchor", "type": "Root certificate installed everywhere" }]
+        },
+        "responsibilities": [
+          "Is the trust anchor every service has installed.",
+          "Stays offline, and is only used in a witnessed ceremony to sign intermediates.",
+          "Can revoke a compromised intermediate."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Root key lost",
+            "impact": "Every certificate in the company must be reissued under a new root.",
+            "mitigation": "Backups in separate secure locations, split among several key holders."
+          },
+          {
+            "scenario": "Root kept online for convenience",
+            "impact": "One breach compromises all trust.",
+            "mitigation": "Air gap; all daily signing goes through intermediates."
+          }
+        ]
+      }
+    },
+    {
+      "id": "inventory",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "label": "Certificate Inventory",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["Database", "Transparency log", "Expiry alerts"],
+        "io": {
+          "input": [{ "name": "Issued", "type": "Every certificate, with owner and expiry" }],
+          "output": [{ "name": "Alerts", "type": "Expiring soon and not auto-renewing" }]
+        },
+        "responsibilities": [
+          "Records every certificate issued, with owner, names and expiry.",
+          "Alerts on certificates close to expiry that are not renewing automatically.",
+          "Shows which certificates must be replaced if a CA is compromised."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Certificates issued outside the system",
+            "impact": "They expire unnoticed and cause outages.",
+            "mitigation": "Scan the network for certificates and add any unknown ones."
+          },
+          {
+            "scenario": "Alerts go to someone who left",
+            "impact": "Nobody acts on them.",
+            "mitigation": "Owner from the service catalog, not a person's name."
+          }
+        ]
+      }
+    },
+    {
+      "id": "peer",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 480 },
+      "data": {
+        "label": "Peer Service",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["mTLS", "Service mesh"],
+        "io": {
+          "input": [{ "name": "Handshake", "type": "Caller's certificate chain" }],
+          "output": [{ "name": "Decision", "type": "Accept as api.payments.internal, or reject" }]
+        },
+        "responsibilities": [
+          "Checks the caller's certificate chain, name and expiry.",
+          "Checks whether the certificate has been revoked.",
+          "Uses the verified name for its own authorization rules."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Revocation check cannot be reached",
+            "impact": "Accept anyway (risky) or reject everyone (outage).",
+            "mitigation": "Stapled revocation status; short lifetimes so the gap is small."
+          },
+          {
+            "scenario": "Trusts too many roots",
+            "impact": "A certificate from an unrelated CA is accepted.",
+            "mitigation": "Trust only the company's internal root for service-to-service calls."
+          }
+        ]
+      }
+    },
+    {
+      "id": "revocation",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 480 },
+      "data": {
+        "label": "Revocation Status",
+        "layer": "gateway",
+        "criticality": "degradable",
+        "tech": ["OCSP", "CRL"],
+        "io": {
+          "input": [{ "name": "Query", "type": "Serial number of a certificate" }],
+          "output": [{ "name": "Status", "type": "good / revoked" }]
+        },
+        "responsibilities": [
+          "Publishes which certificates have been revoked before they expired.",
+          "Answers status checks quickly and from many locations.",
+          "Is updated within minutes of a revocation."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Status service is slow",
+            "impact": "Every new connection waits.",
+            "mitigation": "Servers staple a recent status to the handshake; cache responses."
+          },
+          {
+            "scenario": "Revocation published late",
+            "impact": "A stolen key keeps working.",
+            "mitigation": "Automate revocation; rely on short lifetimes as the backstop."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-service-agent", "source": "service", "sourceHandle": "r", "target": "agent", "targetHandle": "l", "data": { "flow": "issue", "payload": "need cert ⇄ cert + key, hot reload", "steps": [1, 6], "bidirectional": true } },
+    { "id": "e-agent-issuer", "source": "agent", "sourceHandle": "r", "target": "issuer", "targetHandle": "l", "data": { "flow": "issue", "payload": "CSR + identity proof ⇄ 7-day cert", "steps": [2, 4, 6], "bidirectional": true } },
+    { "id": "e-issuer-ica", "source": "issuer", "sourceHandle": "r", "target": "ica", "targetHandle": "l", "data": { "flow": "issue", "payload": "policy OK: sign", "steps": [3], "bidirectional": true } },
+    { "id": "e-root-ica", "source": "root", "sourceHandle": "b", "target": "ica", "targetHandle": "t", "data": { "flow": "issue", "payload": "signs intermediates, offline", "steps": [3] } },
+    { "id": "e-issuer-inventory", "source": "issuer", "sourceHandle": "t", "target": "inventory", "targetHandle": "b", "data": { "flow": "revoke", "payload": "record cert + expiry", "steps": [4, 8] } },
+    { "id": "e-service-peer", "source": "service", "sourceHandle": "b", "target": "peer", "targetHandle": "t", "data": { "flow": "use", "payload": "mutual TLS: present + verify", "steps": [5], "bidirectional": true } },
+    { "id": "e-peer-revocation", "source": "peer", "sourceHandle": "r", "target": "revocation", "targetHandle": "l", "data": { "flow": "use", "payload": "revoked?", "steps": [7], "bidirectional": true } },
+    { "id": "e-ica-revocation", "source": "ica", "sourceHandle": "b", "target": "revocation", "targetHandle": "t", "data": { "flow": "revoke", "payload": "publish revocations", "steps": [7] } }
+  ]
+}

@@ -59,9 +59,20 @@ export const TRACKS = [
         systems: [
           { id: 'ci-cd', why: 'Every fix pull request is built and tested before it merges, then rolled out safely.', skills: ['Build & release', 'Guardrails in the pipeline'] },
           { id: 'ai-agent', why: 'The general shape of an agent: a planning loop, tools, memory and guardrails.', skills: ['Agent design', 'Tool use'] },
+          { id: 'sandbox-execution', why: 'Where agents and fork builds run code nobody has reviewed, without risking anything else.', skills: ['Isolation', 'Defense in depth', 'Sandboxing'] },
           { id: 'ab-testing', why: 'How to show that a change, a policy or an agent actually made things better.', skills: ['Measuring effectiveness', 'Analyzing data'] },
           { id: 'secrets-management', why: 'Keys, certificates and short-lived credentials, and rotating them without outages.', skills: ['Certificates', 'Credential hygiene'] },
+          { id: 'pki', why: 'How services prove who they are: certificate authorities, short-lived certificates, mutual TLS and revocation.', skills: ['Certificates', 'Integrity checking'] },
           { id: 'authorization', why: 'Least privilege for people and for bots that can write to thousands of repositories.', skills: ['Access control', 'Threat modeling'] },
+        ],
+      },
+      {
+        id: 'data',
+        title: 'Where the data lives',
+        blurb: 'Every one of these services stores findings, campaigns and state somewhere: know both kinds of database.',
+        systems: [
+          { id: 'relational-db', why: 'Transactions, indexes, the write-ahead log and replicas: what an RDBMS does under your queries.', skills: ['RDBMS', 'Query performance'] },
+          { id: 'kv-store', why: 'Partitioning, replication and tunable consistency: how NoSQL stores stay up at scale.', skills: ['NoSQL', 'Trade-offs at scale'] },
         ],
       },
       {

@@ -1,0 +1,256 @@
+{
+  "schemaVersion": 1,
+  "id": "kv-store",
+  "title": "Distributed Key-Value Store",
+  "summary": "The NoSQL side of storage, in the style of Dynamo and Cassandra. Keys are spread over many machines with consistent hashing, and every key is copied to three of them. You choose how many copies must answer a read or write. Ask for two of three on both, and every read overlaps the latest write. The store keeps working when a machine is down: other machines hold its writes and hand them over when it comes back. In return you give up joins and multi-key transactions, and must think about which version of a value wins.",
+  "flows": {
+    "write": { "label": "Write", "color": "#fbbf24" },
+    "read": { "label": "Read", "color": "#38bdf8" },
+    "repair": { "label": "Repair", "color": "#34d399", "animated": false }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "Write a key", "text": "A shopping cart service writes cart:user42 and asks for QUORUM consistency: at least two of the three copies must confirm." },
+    { "step": 2, "title": "Find the owners", "text": "The coordinator hashes the key onto a ring. The partition map says which three machines own that part of the ring: A, B and C. Adding a machine moves only the keys next to it on the ring." },
+    { "step": 3, "title": "Write to all three", "text": "The coordinator sends the write to A, B and C. Each appends it to its commit log, puts it in an in-memory table and replies. Later the memory table is flushed to sorted files on disk, which are merged in the background." },
+    { "step": 4, "title": "Two of three is enough", "text": "A and B reply within 3 ms, so the write succeeds with W = 2. Because reads also need R = 2 of N = 3 copies, any read overlaps at least one copy that has this write." },
+    { "step": 5, "title": "A machine is down", "text": "C did not reply: it is restarting. The coordinator keeps a 'hint' holding C's copy of the write and delivers it when C comes back. The write never failed." },
+    { "step": 6, "title": "Read and fix", "text": "A read asks two copies. If they disagree, the newer version wins and the stale copy is updated on the spot (read repair)." },
+    { "step": 7, "title": "Background repair", "text": "Machines gossip to learn which others are alive. Periodically each pair compares a hash tree of its data, so only the ranges that differ are sent and fixed." }
+  ],
+  "nodes": [
+    {
+      "id": "client",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Application",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["Client driver", "Consistency level per call"],
+        "io": {
+          "input": [{ "name": "Result", "type": "Value + version, or OK" }],
+          "output": [{ "name": "Request", "type": "PUT cart:user42 { … } at QUORUM" }]
+        },
+        "responsibilities": [
+          "Designs keys around how the data is read, since there are no joins.",
+          "Chooses a consistency level for each read and write.",
+          "Handles conflicting versions if the data model allows them."
+        ],
+        "failureModes": [
+          {
+            "scenario": "One hot key (a celebrity's profile)",
+            "impact": "Three machines take all the load.",
+            "mitigation": "Cache it, or split the key into several sub-keys."
+          },
+          {
+            "scenario": "Reading with ONE right after writing with ONE",
+            "impact": "The read may miss the write.",
+            "mitigation": "Make R + W greater than N for data that must be read back."
+          }
+        ]
+      }
+    },
+    {
+      "id": "coordinator",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Request Coordinator",
+        "layer": "gateway",
+        "criticality": "critical",
+        "tech": ["Any node can coordinate", "Hinted handoff"],
+        "io": {
+          "input": [{ "name": "Request", "type": "Key + value + consistency level" }],
+          "output": [{ "name": "Replica calls", "type": "Same request to all N owners" }]
+        },
+        "responsibilities": [
+          "Finds the machines that own the key.",
+          "Sends the request to all of them and waits for as many as the consistency level needs.",
+          "Holds hints for machines that are down."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Slow replica",
+            "impact": "Requests wait for the slowest copy they need.",
+            "mitigation": "Only wait for the fastest W or R; send a backup request after a delay."
+          },
+          {
+            "scenario": "Hints pile up during a long outage",
+            "impact": "Coordinators run out of space.",
+            "mitigation": "Expire hints after a few hours; rely on background repair."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ring",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 0 },
+      "data": {
+        "label": "Partition Map",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Consistent hashing", "Virtual nodes", "Gossip"],
+        "io": {
+          "input": [{ "name": "Lookup", "type": "hash(cart:user42)" }],
+          "output": [{ "name": "Owners", "type": "[A, B, C]" }]
+        },
+        "responsibilities": [
+          "Places each machine at many points on a hash ring.",
+          "Maps each key to the next N machines around the ring.",
+          "Is shared between machines by gossip, so no central server is needed."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Uneven ring",
+            "impact": "Some machines own far more keys than others.",
+            "mitigation": "Many virtual positions per machine."
+          },
+          {
+            "scenario": "Machines disagree about membership",
+            "impact": "Requests go to the wrong owners for a while.",
+            "mitigation": "Gossip converges in seconds; repair fixes the rest."
+          }
+        ]
+      }
+    },
+    {
+      "id": "a",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "label": "Replica A",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Commit log", "Memtable", "SSTables (LSM tree)"],
+        "io": {
+          "input": [{ "name": "Write", "type": "Key + value + timestamp" }],
+          "output": [{ "name": "Ack / value", "type": "OK, or the value it has" }]
+        },
+        "responsibilities": [
+          "Appends writes to a log, then keeps them in a sorted memory table.",
+          "Flushes the memory table to sorted files and merges them later.",
+          "Answers reads from memory and files, newest version first."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Merging falls behind",
+            "impact": "Reads have to check many files and get slow.",
+            "mitigation": "Tune merging; bloom filters skip files without the key."
+          },
+          {
+            "scenario": "Deleted data comes back",
+            "impact": "A copy that missed the delete brings the old value back.",
+            "mitigation": "Deletes are written as markers that last longer than the repair cycle."
+          }
+        ]
+      }
+    },
+    {
+      "id": "b",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Replica B",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Commit log", "Memtable", "SSTables (LSM tree)"],
+        "io": {
+          "input": [{ "name": "Write", "type": "Key + value + timestamp" }],
+          "output": [{ "name": "Ack / value", "type": "OK, or the value it has" }]
+        },
+        "responsibilities": [
+          "Holds a second copy of the same part of the ring.",
+          "Lives in a different rack or zone from A and C.",
+          "Can coordinate requests itself."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Two copies in the same zone",
+            "impact": "One zone outage takes the quorum down.",
+            "mitigation": "Place copies across zones."
+          },
+          {
+            "scenario": "Clock skew",
+            "impact": "'Newest wins' picks the wrong version.",
+            "mitigation": "Synchronized clocks, or version vectors for data that needs it."
+          }
+        ]
+      }
+    },
+    {
+      "id": "c",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 480 },
+      "data": {
+        "label": "Replica C",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["Commit log", "Memtable", "SSTables (LSM tree)"],
+        "io": {
+          "input": [{ "name": "Write", "type": "Key + value + timestamp (or a hint, later)" }],
+          "output": [{ "name": "Ack / value", "type": "OK, or the value it has" }]
+        },
+        "responsibilities": [
+          "Holds the third copy.",
+          "Catches up from hints and repair after a restart.",
+          "Is not needed for a QUORUM answer while the other two are up."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Down for a day",
+            "impact": "Hints expire; its copy is missing writes.",
+            "mitigation": "Run a full repair before it serves reads again."
+          },
+          {
+            "scenario": "Disk fails",
+            "impact": "Its copy is lost.",
+            "mitigation": "Rebuild from the other two copies."
+          }
+        ]
+      }
+    },
+    {
+      "id": "repair",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Anti-Entropy Repair",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Merkle trees", "Gossip", "Scheduled repair"],
+        "io": {
+          "input": [{ "name": "Hash trees", "type": "Per-range hashes from each copy" }],
+          "output": [{ "name": "Fixes", "type": "Only the ranges that differ" }]
+        },
+        "responsibilities": [
+          "Compares copies using hash trees, so matching data is never sent.",
+          "Copies missing writes to the copies that lack them.",
+          "Runs regularly, more often than deletes expire."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Repair never runs",
+            "impact": "Copies drift apart silently.",
+            "mitigation": "Schedule it and alert when a range has not been repaired recently."
+          },
+          {
+            "scenario": "Repair overloads the cluster",
+            "impact": "Live traffic slows down.",
+            "mitigation": "Limit its speed; repair one range at a time."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-client-coordinator", "source": "client", "sourceHandle": "r", "target": "coordinator", "targetHandle": "l", "data": { "flow": "write", "payload": "PUT at QUORUM ⇄ OK", "steps": [1, 4, 6], "bidirectional": true } },
+    { "id": "e-coordinator-ring", "source": "coordinator", "sourceHandle": "t", "target": "ring", "targetHandle": "b", "data": { "flow": "write", "payload": "hash(key) ⇄ [A, B, C]", "steps": [2], "bidirectional": true } },
+    { "id": "e-coordinator-a", "source": "coordinator", "sourceHandle": "r", "target": "a", "targetHandle": "l", "data": { "flow": "write", "payload": "write ⇄ ack", "steps": [3, 4, 6], "bidirectional": true } },
+    { "id": "e-coordinator-b", "source": "coordinator", "sourceHandle": "r", "target": "b", "targetHandle": "l", "data": { "flow": "read", "payload": "write / read ⇄ ack / value", "steps": [3, 4, 6], "bidirectional": true } },
+    { "id": "e-coordinator-c", "source": "coordinator", "sourceHandle": "b", "target": "c", "targetHandle": "l", "data": { "flow": "write", "payload": "no reply: keep a hint", "steps": [3, 5] } },
+    { "id": "e-a-repair", "source": "a", "sourceHandle": "r", "target": "repair", "targetHandle": "t", "data": { "flow": "repair", "payload": "hash tree", "steps": [7], "bidirectional": true } },
+    { "id": "e-b-repair", "source": "b", "sourceHandle": "r", "target": "repair", "targetHandle": "l", "data": { "flow": "repair", "payload": "hash tree", "steps": [7], "bidirectional": true } },
+    { "id": "e-c-repair", "source": "c", "sourceHandle": "r", "target": "repair", "targetHandle": "b", "data": { "flow": "repair", "payload": "missing ranges", "steps": [5, 7], "bidirectional": true } }
+  ]
+}
