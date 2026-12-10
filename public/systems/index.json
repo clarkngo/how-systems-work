@@ -34,6 +34,8 @@
     { "id": "dependency-updates", "title": "Automated Dependency Updates", "category": "Security & Identity", "file": "dependency-updates.json", "description": "Bots that bump vulnerable packages across thousands of repos with safe pull requests." },
     { "id": "vuln-remediation", "title": "Fleet-Wide Vulnerability Remediation", "category": "Security & Identity", "file": "vuln-remediation.json", "description": "Dedupe scanner findings, route to owners, rank by risk, auto-fix, and track KPIs." },
     { "id": "supply-chain", "title": "Software Supply Chain Security", "category": "Security & Identity", "file": "supply-chain.json", "description": "Vetted dependencies, isolated builds, SBOMs, signing, and deploy-time verification." },
+    { "id": "secret-scanning", "title": "Secret Scanning & Leak Response", "category": "Security & Identity", "file": "secret-scanning.json", "description": "Push protection, history scans, validity checks, and revoking leaked credentials." },
+    { "id": "policy-guardrails", "title": "Policy-as-Code Guardrails", "category": "Security & Identity", "file": "policy-guardrails.json", "description": "Security rules as code, checked on every repo, rolled out from audit to enforce." },
 
     { "id": "crm-pipeline", "title": "CRM Data Pipeline", "category": "Data & Analytics", "file": "crm-pipeline.json", "description": "Product events and CRM changes unified into a customer profile and synced back to sales." },
     { "id": "clickstream-analytics", "title": "Real-Time Analytics", "category": "Data & Analytics", "file": "clickstream-analytics.json", "description": "Stream processing, windowed aggregations, and OLAP dashboards." },
@@ -54,6 +56,8 @@
     { "id": "load-balancer", "title": "Load Balancing", "category": "Infrastructure", "file": "load-balancer.json", "description": "L4 vs L7, health checks, connection draining, and consistent hashing." },
     { "id": "kubernetes-deploy", "title": "Kubernetes Deployment", "category": "Infrastructure", "file": "kubernetes-deploy.json", "description": "API server, scheduler, kubelet, controllers, and rolling updates." },
     { "id": "ci-cd", "title": "CI/CD Pipeline", "category": "Infrastructure", "file": "ci-cd.json", "description": "Builds, test sharding, artifact registries, and progressive delivery." },
+    { "id": "distributed-build", "title": "Distributed Build & Remote Cache", "category": "Infrastructure", "file": "distributed-build.json", "description": "Hash every build step, reuse cached results, run the rest on remote workers." },
+    { "id": "code-search", "title": "Code Search & Indexing", "category": "Infrastructure", "file": "code-search.json", "description": "Trigram indexes over every repo for instant search and find-every-call-site queries." },
     { "id": "distributed-cache", "title": "Distributed Cache", "category": "Infrastructure", "file": "distributed-cache.json", "description": "Cache-aside, sharding, eviction, and thundering-herd protection." },
     { "id": "message-queue", "title": "Message Queue", "category": "Infrastructure", "file": "message-queue.json", "description": "Delivery guarantees, consumer groups, retries, and dead-letter queues." },
     { "id": "db-event-bus", "title": "Database-Backed Event Bus", "category": "Infrastructure", "file": "db-event-bus.json", "description": "Events written in the same transaction, polled, retried, and delayed." },

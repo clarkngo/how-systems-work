@@ -1,0 +1,222 @@
+{
+  "schemaVersion": 1,
+  "id": "code-search",
+  "title": "Code Search & Indexing",
+  "summary": "When a weak crypto function or a vulnerable API is found, the first question is 'where else do we use this?' Across tens of thousands of repositories, grep is far too slow. Code search answers in a fraction of a second by building an index ahead of time. Every file is broken into three-character pieces (trigrams), and the index records where each piece appears, so a search only has to read the few files that contain all of them. The same index powers 'go to definition' for engineers and exhaustive 'find every call site' queries for remediation bots.",
+  "flows": {
+    "index": { "label": "Indexing", "color": "#a78bfa" },
+    "query": { "label": "Interactive search", "color": "#38bdf8" },
+    "batch": { "label": "Exhaustive queries", "color": "#34d399" }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "Code changes", "text": "A change is merged in one of 40,000 repositories. The code host sends a push event listing the files that changed." },
+    { "step": 2, "title": "Index only what changed", "text": "The indexer fetches just those files. It breaks the text into overlapping trigrams ('MD5' → 'MD5'; 'Create' → 'Cre', 'rea', 'eat', 'ate') and uses language parsers to find symbols: where functions are defined and called." },
+    { "step": 3, "title": "Update the shard", "text": "The shard that holds this repository updates its lists: for each trigram, which files contain it and where. Shards are split by repository and copied for safety." },
+    { "step": 4, "title": "An engineer searches", "text": "An engineer searches for MD5.Create in C# code. The search service turns the literal text into trigrams and asks every shard at once." },
+    { "step": 5, "title": "Narrow, then confirm", "text": "Each shard intersects the trigram lists to get the few files that could match, then checks those files for the real text or regular expression. Trigrams only narrow the search; the final check is exact." },
+    { "step": 6, "title": "Merge, rank, filter", "text": "The service merges results from all shards, ranks definitions above uses and real code above tests, removes repositories the engineer cannot read, and answers in about 200 ms." },
+    { "step": 7, "title": "A bot asks for everything", "text": "A remediation bot needs every call site of a weak hash function in all repositories, not the top 50. Its exhaustive query scans every shard without a result limit and streams the full list into a fix campaign." }
+  ],
+  "nodes": [
+    {
+      "id": "client",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 0 },
+      "data": {
+        "label": "Engineers & Bots",
+        "layer": "client",
+        "criticality": "degradable",
+        "tech": ["Web UI", "IDE", "Search API"],
+        "io": {
+          "input": [{ "name": "Results", "type": "Files, lines, snippets, symbols" }],
+          "output": [{ "name": "Query", "type": "MD5.Create lang:csharp -path:test" }]
+        },
+        "responsibilities": [
+          "Engineers search, browse and jump to definitions across all code.",
+          "Bots run large queries to find every place a fix is needed.",
+          "Filters by language, path, repository and symbol type."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Overly broad bot queries",
+            "impact": "They slow search for everyone.",
+            "mitigation": "Send exhaustive queries to the batch runner with its own quota."
+          },
+          {
+            "scenario": "Users trust results that are minutes old",
+            "impact": "A just-merged fix still shows as a hit.",
+            "mitigation": "Show each repository's last indexed commit."
+          }
+        ]
+      }
+    },
+    {
+      "id": "search",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 0 },
+      "data": {
+        "label": "Search Service",
+        "layer": "gateway",
+        "criticality": "degradable",
+        "tech": ["Query parser", "Fan-out", "Ranking"],
+        "io": {
+          "input": [{ "name": "Query", "type": "Text, regex, filters" }],
+          "output": [{ "name": "Results", "type": "Ranked, permission-filtered matches" }]
+        },
+        "responsibilities": [
+          "Parses the query and turns literal text into trigrams.",
+          "Asks every shard in parallel and merges their answers.",
+          "Ranks results and removes anything the user is not allowed to read."
+        ],
+        "failureModes": [
+          {
+            "scenario": "One slow shard",
+            "impact": "Every search waits for it.",
+            "mitigation": "Per-shard time limits; return partial results and say so."
+          },
+          {
+            "scenario": "Permission check skipped",
+            "impact": "Users see code from private repositories.",
+            "mitigation": "Filter on the server before results leave it; never in the browser."
+          }
+        ]
+      }
+    },
+    {
+      "id": "shards",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "label": "Index Shards",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Trigram index", "Symbol tables", "Replicas"],
+        "io": {
+          "input": [{ "name": "Lookup", "type": "Trigrams + filters" }],
+          "output": [{ "name": "Matches", "type": "Confirmed file + line matches" }]
+        },
+        "responsibilities": [
+          "Stores, for each trigram, the files and positions where it appears.",
+          "Confirms candidate files against the exact text or regex.",
+          "Each holds a slice of the repositories, with copies on other machines."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Shard machine dies",
+            "impact": "Some repositories disappear from results.",
+            "mitigation": "Replicas take over; results note any missing shards."
+          },
+          {
+            "scenario": "Regex with no literal text",
+            "impact": "Trigrams cannot narrow it; every file must be read.",
+            "mitigation": "Require some literal text, or route such queries to batch."
+          }
+        ]
+      }
+    },
+    {
+      "id": "repos",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Repositories",
+        "layer": "external",
+        "criticality": "critical",
+        "tech": ["Code host", "Push events"],
+        "io": {
+          "input": [{ "name": "Fetch", "type": "Changed files at a commit" }],
+          "output": [{ "name": "Event", "type": "push { repo, commit, changedFiles[] }" }]
+        },
+        "responsibilities": [
+          "Hold all the code to be indexed.",
+          "Send an event on every push to the default branch.",
+          "Serve file contents to the indexer."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Huge generated or vendored files",
+            "impact": "The index bloats and results fill with noise.",
+            "mitigation": "Skip files over a size limit and known generated paths."
+          },
+          {
+            "scenario": "Missed push events",
+            "impact": "Some repositories fall out of date.",
+            "mitigation": "Periodically compare indexed commits with the latest ones."
+          }
+        ]
+      }
+    },
+    {
+      "id": "indexer",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Indexer",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Trigram extraction", "Language parsers"],
+        "io": {
+          "input": [{ "name": "Files", "type": "Changed files of a commit" }],
+          "output": [{ "name": "Index update", "type": "Trigram lists + symbols for those files" }]
+        },
+        "responsibilities": [
+          "Re-indexes only the files that changed.",
+          "Breaks text into trigrams and extracts definitions and references.",
+          "Builds a new index segment and swaps it in, so searches never see half an update."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Indexing falls behind",
+            "impact": "Search shows old code for hours.",
+            "mitigation": "Scale indexers with the queue; index busy repositories first."
+          },
+          {
+            "scenario": "Parser crashes on unusual code",
+            "impact": "The file loses its symbols.",
+            "mitigation": "Still index its text; log the parser failure."
+          }
+        ]
+      }
+    },
+    {
+      "id": "batch",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 0 },
+      "data": {
+        "label": "Exhaustive Query Runner",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Batch jobs", "Streaming results"],
+        "io": {
+          "input": [{ "name": "Job", "type": "Find all call sites of HashAlgorithm MD5" }],
+          "output": [{ "name": "All matches", "type": "Streamed to a fix campaign" }]
+        },
+        "responsibilities": [
+          "Runs queries across every shard with no result limit.",
+          "Streams results as they come, so campaigns can start right away.",
+          "Has its own quota, so big jobs never slow interactive search."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Job runs for hours and fails at 90%",
+            "impact": "Starts over from nothing.",
+            "mitigation": "Checkpoint per shard and resume."
+          },
+          {
+            "scenario": "Too many matches to act on",
+            "impact": "Campaign floods teams.",
+            "mitigation": "Group by repository and owner; filter out tests and dead code."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-repos-indexer", "source": "repos", "sourceHandle": "r", "target": "indexer", "targetHandle": "l", "data": { "flow": "index", "payload": "push: changed files", "steps": [1, 2] } },
+    { "id": "e-indexer-shards", "source": "indexer", "sourceHandle": "r", "target": "shards", "targetHandle": "b", "data": { "flow": "index", "payload": "new index segment", "steps": [3] } },
+    { "id": "e-client-search", "source": "client", "sourceHandle": "r", "target": "search", "targetHandle": "l", "data": { "flow": "query", "payload": "MD5.Create ⇄ ranked results", "steps": [4, 6], "bidirectional": true } },
+    { "id": "e-search-shards", "source": "search", "sourceHandle": "r", "target": "shards", "targetHandle": "l", "data": { "flow": "query", "payload": "trigrams ⇄ confirmed matches", "steps": [4, 5], "bidirectional": true } },
+    { "id": "e-search-batch", "source": "search", "sourceHandle": "b", "target": "batch", "targetHandle": "b", "data": { "flow": "batch", "payload": "exhaustive: hand off as a job", "steps": [7] } },
+    { "id": "e-batch-shards", "source": "batch", "sourceHandle": "l", "target": "shards", "targetHandle": "r", "data": { "flow": "batch", "payload": "scan every shard, no limit", "steps": [7], "bidirectional": true } }
+  ]
+}

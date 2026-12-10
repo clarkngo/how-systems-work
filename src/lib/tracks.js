@@ -19,6 +19,11 @@ export const TRACKS = [
             skills: ['Integrity checking', 'Certificates & signing', 'Isolation', 'Defense in depth'],
           },
           {
+            id: 'secret-scanning',
+            why: 'Stop credentials at push time, find the ones already in history, and revoke them before they are used.',
+            skills: ['Security guardrails', 'Credential hygiene', 'Incident response'],
+          },
+          {
             id: 'dependency-updates',
             why: 'A bot that bumps vulnerable packages across thousands of repositories with safe, reviewable pull requests.',
             skills: ['Updating components', 'High-quality pull requests', 'Working at scale'],
@@ -34,6 +39,11 @@ export const TRACKS = [
             id: 'vuln-remediation',
             why: 'Deduplicate findings, route them to owners, rank by real risk, fix in campaigns, and track the KPIs.',
             skills: ['Remediations & policies', 'Security KPIs', 'Prioritizing with data'],
+          },
+          {
+            id: 'policy-guardrails',
+            why: 'Security rules as code, checked on every repository and rolled out from audit to enforce.',
+            skills: ['New policies', 'Security guardrails', 'Compliance KPIs'],
           },
           {
             id: 'ai-fix-agent',
@@ -60,6 +70,8 @@ export const TRACKS = [
         blurb: 'One fix, thousands of repositories: background jobs, rate limits, and gradual rollouts.',
         systems: [
           { id: 'job-scheduler', why: 'Fanning a campaign out into thousands of jobs that each run once, even when machines fail.', skills: ['Scalable services', 'Retries'] },
+          { id: 'code-search', why: 'Finding every call site of a vulnerable API across all repositories in seconds.', skills: ['Indexing at scale', 'Scoping a fix campaign'] },
+          { id: 'distributed-build', why: 'Cached, remote builds that keep checks fast enough for thousands of fix pull requests.', skills: ['Build performance', 'Hermetic builds', 'Integrity'] },
           { id: 'api-rate-limiter', why: 'Opening thousands of pull requests runs into API limits, on both sides.', skills: ['Protecting shared services'] },
           { id: 'feature-flags', why: 'Turning a new policy on for a few teams first, and off again in seconds.', skills: ['Safe rollout', 'Kill switches'] },
         ],

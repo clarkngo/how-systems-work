@@ -1,0 +1,223 @@
+{
+  "schemaVersion": 1,
+  "id": "distributed-build",
+  "title": "Distributed Build & Remote Cache",
+  "summary": "Large codebases take hours to build and test on one machine, and every fix pull request needs a build. Distributed builds make that minutes by never doing the same work twice. Every step of the build (compile this file, run that test) is described by a hash of exactly what goes into it. If anyone, anywhere, has already run that step with the same inputs, the result is downloaded from a shared cache. Only the steps that really changed run, and they run in parallel on hundreds of remote machines. The catch: every step must be hermetic, depending only on what it declares, or the cache serves wrong results.",
+  "flows": {
+    "plan": { "label": "Plan & cache lookup", "color": "#a78bfa" },
+    "execute": { "label": "Remote execution", "color": "#38bdf8" },
+    "data": { "label": "Inputs & outputs", "color": "#34d399" }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "A build starts", "text": "CI starts a build after a dependency bump in one shared library. The build client reads the build files and works out every step needed: 40,000 actions to compile, link and test." },
+    { "step": 2, "title": "Give every step a fingerprint", "text": "Each action's key is a hash of its command, the hashes of all its input files, and the toolchain. Identical inputs anywhere produce the identical key." },
+    { "step": 3, "title": "Ask the cache first", "text": "The client looks up every key in the action cache. 97% are hits: someone already ran those exact steps, so their outputs are just downloaded. Only the actions affected by the bump miss." },
+    { "step": 4, "title": "Send the misses out", "text": "For the 1,200 misses, the client uploads any input files the store does not have yet, then sends the actions to remote execution so hundreds run at once." },
+    { "step": 5, "title": "Run in a clean sandbox", "text": "The scheduler gives each action to a worker with the right platform, such as Linux or Windows. The worker fetches the inputs by hash into an empty sandbox with no network." },
+    { "step": 6, "title": "Save the result for everyone", "text": "The worker runs the command, stores the outputs in the content store and records the result in the action cache. The next build anywhere in the company reuses it." },
+    { "step": 7, "title": "Finish fast", "text": "The client downloads only the final outputs it needs. A build that took 40 minutes on one machine finishes in 4." }
+  ],
+  "nodes": [
+    {
+      "id": "ci",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Developer or CI",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["CI job", "Local build"],
+        "io": {
+          "input": [{ "name": "Result", "type": "Pass / fail + outputs" }],
+          "output": [{ "name": "Build", "type": "build //services/api:all + test" }]
+        },
+        "responsibilities": [
+          "Starts builds and tests for every pull request and merge.",
+          "Shares the same cache as developers, so local builds are fast too.",
+          "Reports results back to the pull request."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Builds slow down as the code grows",
+            "impact": "Fix pull requests wait hours for checks.",
+            "mitigation": "Remote cache and execution; track cache hit rate."
+          },
+          {
+            "scenario": "Developer machine writes to the shared cache",
+            "impact": "A tampered or broken result poisons everyone's builds.",
+            "mitigation": "Only trusted CI workers write; developers read."
+          }
+        ]
+      }
+    },
+    {
+      "id": "client",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Build Client",
+        "layer": "gateway",
+        "criticality": "critical",
+        "tech": ["Bazel / BuildXL-style tool", "Action graph"],
+        "io": {
+          "input": [{ "name": "Targets", "type": "What to build and test" }],
+          "output": [{ "name": "Actions", "type": "{ key: hash(cmd + inputs + toolchain), cmd, inputs[] }" }]
+        },
+        "responsibilities": [
+          "Turns build files into a graph of actions with declared inputs and outputs.",
+          "Computes each action's key from hashes, so the same work always has the same key.",
+          "Checks the cache first and sends only misses for execution."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Undeclared input (an environment variable, the clock)",
+            "impact": "Same key, different output: the cache serves wrong results.",
+            "mitigation": "Hermetic rules and sandboxing that only exposes declared inputs."
+          },
+          {
+            "scenario": "Hashing huge inputs every time",
+            "impact": "Slow start before any work happens.",
+            "mitigation": "Cache file hashes by modification time; use file system watchers."
+          }
+        ]
+      }
+    },
+    {
+      "id": "cache",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "label": "Action Cache",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["Key-value store", "Replicated"],
+        "io": {
+          "input": [{ "name": "Lookup", "type": "action key" }],
+          "output": [{ "name": "Result", "type": "Output file hashes + exit code, or miss" }]
+        },
+        "responsibilities": [
+          "Maps each action key to the hashes of the outputs it produced.",
+          "Answers thousands of lookups per build in milliseconds.",
+          "Is written only by trusted workers."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Cache down",
+            "impact": "Every action runs again; builds become very slow but still correct.",
+            "mitigation": "Replicas; builds fall back to executing everything."
+          },
+          {
+            "scenario": "Cache poisoning",
+            "impact": "A wrong output spreads to every build that uses it.",
+            "mitigation": "Trusted writers only; signed results; ability to purge by key."
+          }
+        ]
+      }
+    },
+    {
+      "id": "cas",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 480 },
+      "data": {
+        "label": "Content-Addressed Store",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Blob storage by hash", "Edge caches"],
+        "io": {
+          "input": [{ "name": "Upload", "type": "Files, stored by their sha256" }],
+          "output": [{ "name": "Download", "type": "Any file by its hash" }]
+        },
+        "responsibilities": [
+          "Stores every input and output file, named by its hash, so each is stored once.",
+          "Lets clients and workers fetch exactly the files they need.",
+          "Cannot be tampered with unnoticed: a changed file has a different hash."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Store fills up",
+            "impact": "Uploads fail and builds break.",
+            "mitigation": "Evict least-recently-used files; never evict files the cache still points to."
+          },
+          {
+            "scenario": "Slow downloads far from the store",
+            "impact": "Remote builds lose their speed advantage.",
+            "mitigation": "Regional caches near workers and offices."
+          }
+        ]
+      }
+    },
+    {
+      "id": "scheduler",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Remote Execution Scheduler",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Work queue", "Platform matching"],
+        "io": {
+          "input": [{ "name": "Actions", "type": "Cache misses to run" }],
+          "output": [{ "name": "Assignments", "type": "Action → worker with matching platform" }]
+        },
+        "responsibilities": [
+          "Queues actions and hands each to a worker of the right platform.",
+          "Runs the same action only once even if two builds ask at the same time.",
+          "Shares capacity fairly between CI and developers."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Worker pool too small at peak times",
+            "impact": "Actions queue and builds are slow.",
+            "mitigation": "Autoscale workers on queue length; prioritize CI on the main branch."
+          },
+          {
+            "scenario": "One build floods the queue",
+            "impact": "Everyone else waits.",
+            "mitigation": "Per-build and per-team limits."
+          }
+        ]
+      }
+    },
+    {
+      "id": "workers",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Build Workers",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Sandboxed containers", "Linux / Windows pools"],
+        "io": {
+          "input": [{ "name": "Action", "type": "Command + input hashes" }],
+          "output": [{ "name": "Outputs", "type": "Files uploaded + result recorded" }]
+        },
+        "responsibilities": [
+          "Fetches the declared inputs by hash into an empty sandbox.",
+          "Runs the command with no network and nothing else visible.",
+          "Uploads outputs and records the result in the action cache."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Flaky test",
+            "impact": "A failing result gets cached, or a passing one hides a real bug.",
+            "mitigation": "Do not cache failed test results; detect and quarantine flaky tests."
+          },
+          {
+            "scenario": "Worker compromised",
+            "impact": "It could write poisoned results.",
+            "mitigation": "Short-lived workers, isolation, and checking reproducibility on a second worker."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-ci-client", "source": "ci", "sourceHandle": "r", "target": "client", "targetHandle": "l", "data": { "flow": "plan", "payload": "build + test ⇄ result", "steps": [1, 7], "bidirectional": true } },
+    { "id": "e-client-cache", "source": "client", "sourceHandle": "t", "target": "cache", "targetHandle": "l", "data": { "flow": "plan", "payload": "40,000 keys ⇄ 97% hits", "steps": [2, 3], "bidirectional": true } },
+    { "id": "e-client-scheduler", "source": "client", "sourceHandle": "r", "target": "scheduler", "targetHandle": "l", "data": { "flow": "execute", "payload": "run 1,200 misses", "steps": [4] } },
+    { "id": "e-client-cas", "source": "client", "sourceHandle": "b", "target": "cas", "targetHandle": "l", "data": { "flow": "data", "payload": "upload inputs ⇄ download outputs", "steps": [4, 7], "bidirectional": true } },
+    { "id": "e-scheduler-workers", "source": "scheduler", "sourceHandle": "r", "target": "workers", "targetHandle": "l", "data": { "flow": "execute", "payload": "action → Linux worker", "steps": [5] } },
+    { "id": "e-workers-cas", "source": "workers", "sourceHandle": "b", "target": "cas", "targetHandle": "r", "data": { "flow": "data", "payload": "fetch inputs ⇄ store outputs", "steps": [5, 6], "bidirectional": true } },
+    { "id": "e-workers-cache", "source": "workers", "sourceHandle": "t", "target": "cache", "targetHandle": "r", "data": { "flow": "data", "payload": "record result", "steps": [6] } }
+  ]
+}
