@@ -1,0 +1,289 @@
+{
+  "schemaVersion": 1,
+  "id": "vuln-remediation",
+  "title": "Fleet-Wide Vulnerability Remediation",
+  "summary": "A large company runs security scanners over tens of thousands of repositories, and they report millions of findings. Finding problems is the easy part. The hard part is fixing them: knowing which findings are really the same, who owns each one, which matter most, and getting a fix merged before the deadline. A remediation platform turns raw scanner output into a short, ranked list per team, opens fix pull requests automatically where it can, and only counts a finding as fixed when a rescan proves it is gone.",
+  "flows": {
+    "findings": { "label": "Findings", "color": "#f87171" },
+    "triage": { "label": "Triage & priority", "color": "#fbbf24" },
+    "fix": { "label": "Fixes", "color": "#34d399" }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "Scanners report", "text": "Every night, and on every pull request, scanners check each repository: vulnerable dependencies, risky code patterns, leaked secrets and container images. They all report in one standard format (SARIF)." },
+    { "step": 2, "title": "Deduplicate and find the owner", "text": "Ingestion gives each finding a fingerprint from the rule, file and package, not the line number, so the same issue seen on 40 branches and in daily rescans is one finding, not thousands. It looks up which team owns the repository and the service it runs in." },
+    { "step": 3, "title": "Rank by real risk", "text": "A critical vulnerability that is known to be exploited, in an internet-facing production service, gets a 7-day deadline. A low one in test code gets 90 days. Severity, exploitability and exposure together decide the order." },
+    { "step": 4, "title": "Group into fix campaigns", "text": "If 2,000 repositories need the same package bumped, that becomes one campaign with one fixer. Findings that no fixer can handle become tickets for the owning team." },
+    { "step": 5, "title": "Open fix pull requests", "text": "The remediation engine uses the right fixer for each kind of finding: a version bump, a config change, or an AI-written code fix. It opens small, reviewable pull requests that explain the problem, within each repository's limit." },
+    { "step": 6, "title": "Owners review and merge", "text": "CI runs and owners merge, or low-risk fixes merge automatically. Failed pull requests are retried with a different approach, or escalated to the team." },
+    { "step": 7, "title": "Rescan to prove the fix", "text": "A finding is closed only when the next scan no longer sees it, not when a pull request merges. If a merged fix did not remove the finding, it reopens." },
+    { "step": 8, "title": "Track the KPIs", "text": "Dashboards show each team's open findings, missed deadlines, average time to fix, and exceptions with expiry dates. Leadership tracks these as company-wide security KPIs." }
+  ],
+  "nodes": [
+    {
+      "id": "scanners",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Scanners",
+        "layer": "external",
+        "criticality": "degradable",
+        "tech": ["Dependency (SCA)", "Code (SAST, CodeQL)", "Secrets", "Containers"],
+        "io": {
+          "input": [{ "name": "Code", "type": "Repositories, builds, images" }],
+          "output": [{ "name": "Findings", "type": "SARIF: { rule, severity, location, package? }" }]
+        },
+        "responsibilities": [
+          "Look for known vulnerable packages, dangerous code patterns, secrets and misconfigurations.",
+          "Run on every pull request and on a schedule for the whole fleet.",
+          "Report in a standard format so one platform can handle all of them."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Too many false positives",
+            "impact": "Teams stop trusting findings and ignore real ones.",
+            "mitigation": "Tune rules, measure each rule's fix and dismissal rates, turn off noisy rules."
+          },
+          {
+            "scenario": "A scanner silently stops running on some repos",
+            "impact": "Those repos look clean but are not.",
+            "mitigation": "Track coverage: when each repository was last scanned, by which scanner."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ingest",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Findings Ingestion",
+        "layer": "gateway",
+        "criticality": "degradable",
+        "tech": ["Stream processing", "Fingerprinting"],
+        "io": {
+          "input": [{ "name": "Raw findings", "type": "Millions per day" }],
+          "output": [{ "name": "Findings", "type": "New, still present, or gone, with owner" }]
+        },
+        "responsibilities": [
+          "Normalizes every scanner's output into one schema.",
+          "Fingerprints findings so the same issue across branches and rescans is counted once.",
+          "Attaches the owning team and service from the inventory."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Fingerprint includes the line number",
+            "impact": "Every unrelated edit 'fixes' a finding and creates a new one.",
+            "mitigation": "Fingerprint on stable parts: rule, file, function or package."
+          },
+          {
+            "scenario": "One scanner sends malformed results",
+            "impact": "Ingestion fails for everyone.",
+            "mitigation": "Validate per source; quarantine bad batches."
+          }
+        ]
+      }
+    },
+    {
+      "id": "inventory",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 0 },
+      "data": {
+        "label": "Asset & Ownership Inventory",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["Service catalog", "Graph database"],
+        "io": {
+          "input": [{ "name": "Lookup", "type": "repo → ?" }],
+          "output": [{ "name": "Owner", "type": "{ service, team, on-call, internetFacing, production }" }]
+        },
+        "responsibilities": [
+          "Maps every repository to its service, team and on-call.",
+          "Records how exposed each service is: production, internet-facing, handles customer data.",
+          "Is kept current from deploy records and org changes."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Orphaned repositories",
+            "impact": "Findings with no owner are never fixed.",
+            "mitigation": "Require an owner file; route orphans to the parent org."
+          },
+          {
+            "scenario": "Stale exposure data",
+            "impact": "A newly public service is ranked as internal.",
+            "mitigation": "Derive exposure from live network and deploy config."
+          }
+        ]
+      }
+    },
+    {
+      "id": "findings",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Findings Store",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["SQL database", "State machine"],
+        "io": {
+          "input": [{ "name": "Updates", "type": "New, seen again, gone, exception granted" }],
+          "output": [{ "name": "Work", "type": "Open findings by team, priority, due date" }]
+        },
+        "responsibilities": [
+          "Tracks each finding through open, fixing, fixed, or exception.",
+          "Stores the due date for each finding, set from its priority.",
+          "Keeps the history needed to measure time to fix."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Exceptions never expire",
+            "impact": "Risky findings are hidden forever.",
+            "mitigation": "Every exception has an expiry date and an approver."
+          },
+          {
+            "scenario": "Finding closed when a pull request merges",
+            "impact": "Fixes that did not work count as done.",
+            "mitigation": "Only a rescan can close a finding."
+          }
+        ]
+      }
+    },
+    {
+      "id": "prioritizer",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "label": "Prioritization",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["CVSS", "Known-exploited lists", "EPSS"],
+        "io": {
+          "input": [{ "name": "Finding", "type": "Severity + exploit data + exposure" }],
+          "output": [{ "name": "Priority", "type": "{ score, dueDate }" }]
+        },
+        "responsibilities": [
+          "Ranks findings by severity, how likely they are to be exploited, and how exposed the service is.",
+          "Sets deadlines, such as 7 days for critical and exploited, 90 for low.",
+          "Re-ranks when a vulnerability becomes known-exploited."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Ranking by severity score alone",
+            "impact": "Teams fix theoretical criticals while an exploited 'medium' waits.",
+            "mitigation": "Weight real-world exploitation and exposure."
+          },
+          {
+            "scenario": "Everything is urgent",
+            "impact": "Deadlines mean nothing.",
+            "mitigation": "Keep the critical list short; review the thresholds."
+          }
+        ]
+      }
+    },
+    {
+      "id": "remediator",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Remediation Engine",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["Fixer plugins", "Dependency bot", "AI fix agent"],
+        "io": {
+          "input": [{ "name": "Fixable findings", "type": "Grouped by fix type" }],
+          "output": [{ "name": "Fix pull requests", "type": "Small, explained, one per repo or group" }]
+        },
+        "responsibilities": [
+          "Picks a fixer per kind of finding: version bump, config change, or AI-written patch.",
+          "Runs fix campaigns across thousands of repositories at a controlled pace.",
+          "Retries failed fixes another way, or hands them to the team as a ticket."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Bad fixer breaks many repos",
+            "impact": "Teams lose trust in all automated fixes.",
+            "mitigation": "Pilot on a few repositories first; watch merge and revert rates per fixer."
+          },
+          {
+            "scenario": "Pull requests for the same repo pile up",
+            "impact": "Review fatigue.",
+            "mitigation": "Batch several fixes per repository; cap open pull requests."
+          }
+        ]
+      }
+    },
+    {
+      "id": "repos",
+      "type": "systemNode",
+      "position": { "x": 1520, "y": 240 },
+      "data": {
+        "label": "Repositories & CI",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["Git", "CI", "Code review"],
+        "io": {
+          "input": [{ "name": "Fix pull requests", "type": "Diff + explanation" }],
+          "output": [{ "name": "Merged code", "type": "Rebuilt and redeployed" }]
+        },
+        "responsibilities": [
+          "Run CI on every fix pull request.",
+          "Owners review and merge, or merge automatically for low-risk fixes.",
+          "Deploy the fix so the rescan sees the new code."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Fix merged but never deployed",
+            "impact": "Production is still vulnerable.",
+            "mitigation": "Scan deployed artifacts too, not just source."
+          },
+          {
+            "scenario": "Owners close fix pull requests without reason",
+            "impact": "Findings stay open.",
+            "mitigation": "Ask for a reason; route repeated closes to an exception review."
+          }
+        ]
+      }
+    },
+    {
+      "id": "dashboard",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 480 },
+      "data": {
+        "label": "Team Dashboards & KPIs",
+        "layer": "client",
+        "criticality": "async",
+        "tech": ["Data warehouse", "Dashboards"],
+        "io": {
+          "input": [{ "name": "History", "type": "Findings and their state changes" }],
+          "output": [{ "name": "KPIs", "type": "Open by severity, SLA misses, time to fix" }]
+        },
+        "responsibilities": [
+          "Shows each team what to fix next and what is overdue.",
+          "Rolls up company KPIs: open criticals, deadlines missed, average time to fix.",
+          "Shows which fixers and rules work, so the platform team knows what to improve."
+        ],
+        "failureModes": [
+          {
+            "scenario": "KPIs reward closing, not fixing",
+            "impact": "Teams dismiss findings to make numbers look good.",
+            "mitigation": "Count dismissals separately and audit them."
+          },
+          {
+            "scenario": "Numbers lag by days",
+            "impact": "Teams cannot see the effect of their work.",
+            "mitigation": "Refresh daily at least; show when data was last updated."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-scanners-ingest", "source": "scanners", "sourceHandle": "r", "target": "ingest", "targetHandle": "l", "data": { "flow": "findings", "payload": "SARIF findings", "steps": [1, 7] } },
+    { "id": "e-ingest-inventory", "source": "ingest", "sourceHandle": "t", "target": "inventory", "targetHandle": "b", "data": { "flow": "findings", "payload": "who owns this repo?", "steps": [2], "bidirectional": true } },
+    { "id": "e-ingest-findings", "source": "ingest", "sourceHandle": "r", "target": "findings", "targetHandle": "l", "data": { "flow": "findings", "payload": "new / seen again / gone", "steps": [2, 7] } },
+    { "id": "e-prioritizer-findings", "source": "prioritizer", "sourceHandle": "b", "target": "findings", "targetHandle": "t", "data": { "flow": "triage", "payload": "risk score + due date", "steps": [3], "bidirectional": true } },
+    { "id": "e-findings-remediator", "source": "findings", "sourceHandle": "r", "target": "remediator", "targetHandle": "l", "data": { "flow": "triage", "payload": "fix campaigns", "steps": [4] } },
+    { "id": "e-remediator-repos", "source": "remediator", "sourceHandle": "r", "target": "repos", "targetHandle": "l", "data": { "flow": "fix", "payload": "fix pull requests ⇄ merged / failed", "steps": [5, 6], "bidirectional": true } },
+    { "id": "e-repos-scanners", "source": "repos", "sourceHandle": "b", "target": "scanners", "targetHandle": "b", "data": { "flow": "fix", "payload": "rescan after merge", "steps": [7] } },
+    { "id": "e-findings-dashboard", "source": "findings", "sourceHandle": "b", "target": "dashboard", "targetHandle": "l", "data": { "flow": "triage", "payload": "burn-down, SLA misses, time to fix", "steps": [8] } }
+  ]
+}

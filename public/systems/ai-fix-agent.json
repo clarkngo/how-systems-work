@@ -1,0 +1,289 @@
+{
+  "schemaVersion": 1,
+  "id": "ai-fix-agent",
+  "title": "AI Code-Fix Agent",
+  "summary": "Some security findings cannot be fixed by bumping a version: the code itself has to change. An AI fix agent reads the finding and the code around it, writes a patch, then proves the patch works by building it, running the tests and scanning it again in a sandbox. It loops until the checks pass or its budget runs out. A pull request is only opened when the evidence is strong. Because a wrong fix is worse than no fix, half of this system is measurement: a test set of past findings, and tracking how often its pull requests get merged or reverted.",
+  "flows": {
+    "task": { "label": "Task & context", "color": "#38bdf8" },
+    "loop": { "label": "Agent loop", "color": "#a78bfa" },
+    "eval": { "label": "Review & evaluation", "color": "#34d399" }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "A finding arrives", "text": "The remediation platform sends a finding it has no simple fixer for: a SQL injection in a repository, with the file, line and scanner rule. It could also be a dependency upgrade that broke the build." },
+    { "step": 2, "title": "Gather context", "text": "The agent collects what it needs and no more: the vulnerable function and its callers, the tests that cover it, the rule's guidance on how to fix it, and similar fixes merged before." },
+    { "step": 3, "title": "Plan and patch", "text": "The language model proposes a plan, such as 'use a parameterized query', and makes the change through tools: read file, edit file, run tests. It writes no free text that gets pasted in blindly." },
+    { "step": 4, "title": "Try it in a sandbox", "text": "The patch is applied in an isolated container with no secrets and network access only to the package mirror. There the repository is built and its tests run." },
+    { "step": 5, "title": "Loop on failures", "text": "If the build or tests fail, the errors go back to the model for another attempt. The loop has a budget of steps, tokens and minutes, and stops cleanly when it is no longer making progress." },
+    { "step": 6, "title": "Validate before trusting it", "text": "Validators check that a rescan no longer reports the finding, no new findings appeared, tests pass, and the diff is small and only touches relevant files. A judge model scores the explanation. Low confidence means no pull request, just a ticket with the agent's notes." },
+    { "step": 7, "title": "Open a pull request", "text": "The pull request explains the vulnerability and the fix, shows the test evidence, and is labelled as AI-generated. The owning team reviews it. Code changes are not merged automatically." },
+    { "step": 8, "title": "Measure it", "text": "Before any change to the model, prompts or tools, the agent runs on a fixed test set of past findings with known-good fixes. In production the team tracks merge rate, revert rate, review time, and fixes that looked right but were not." }
+  ],
+  "nodes": [
+    {
+      "id": "task",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Fix Request",
+        "layer": "client",
+        "criticality": "async",
+        "tech": ["Remediation platform", "Build failures"],
+        "io": {
+          "input": [{ "name": "Outcome", "type": "PR opened, or ticket with notes" }],
+          "output": [{ "name": "Task", "type": "{ repo, commit, finding: { rule, file, line }, goal }" }]
+        },
+        "responsibilities": [
+          "Describes exactly one problem to fix, with where it is and how to know it is fixed.",
+          "Comes from the remediation platform or from a broken dependency upgrade.",
+          "Receives the result: a pull request, or a ticket for a person."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Vague task",
+            "impact": "The agent 'fixes' the wrong thing.",
+            "mitigation": "Include a check that proves success, such as the scanner rule that must stop firing."
+          },
+          {
+            "scenario": "Duplicate tasks for one finding",
+            "impact": "Two competing pull requests.",
+            "mitigation": "One task per finding fingerprint; skip if one is open."
+          }
+        ]
+      }
+    },
+    {
+      "id": "orchestrator",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Agent Orchestrator",
+        "layer": "gateway",
+        "criticality": "critical",
+        "tech": ["Agent loop", "Tool calling", "Budgets"],
+        "io": {
+          "input": [{ "name": "Task", "type": "One finding" }],
+          "output": [{ "name": "Candidate fix", "type": "Patch + test results + transcript" }]
+        },
+        "responsibilities": [
+          "Runs the loop: gather context, ask the model, apply tool calls, check results.",
+          "Enforces budgets on steps, tokens, time and cost.",
+          "Keeps a full transcript so reviewers and engineers can see why it did what it did."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Agent loops forever",
+            "impact": "Runaway cost and no result.",
+            "mitigation": "Hard limits; stop when two attempts in a row fail the same way."
+          },
+          {
+            "scenario": "Prompt injection from code comments",
+            "impact": "Text in the repository steers the agent into doing something else.",
+            "mitigation": "Treat repository content as data; allow only a fixed set of tools; validate the output."
+          }
+        ]
+      }
+    },
+    {
+      "id": "llm",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 0 },
+      "data": {
+        "label": "Language Model",
+        "layer": "external",
+        "criticality": "critical",
+        "tech": ["Hosted LLM", "Tool-use API"],
+        "io": {
+          "input": [{ "name": "Prompt", "type": "Task + context + tool results so far" }],
+          "output": [{ "name": "Actions", "type": "Tool calls: read, edit, run tests; or done" }]
+        },
+        "responsibilities": [
+          "Reads the code and the finding and decides what to change.",
+          "Acts only through tools the orchestrator offers.",
+          "Explains the fix in plain words for the pull request."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Plausible but wrong fix",
+            "impact": "Tests pass, but the vulnerability is still there in another form.",
+            "mitigation": "Rescan, plus checks written for the rule, not just the repository's tests."
+          },
+          {
+            "scenario": "Model version changes",
+            "impact": "Quality shifts without anyone noticing.",
+            "mitigation": "Pin the version; run the test set before switching."
+          }
+        ]
+      }
+    },
+    {
+      "id": "context",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 480 },
+      "data": {
+        "label": "Code Context Retrieval",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["Code search", "Symbol graph", "Past fixes"],
+        "io": {
+          "input": [{ "name": "Query", "type": "File, function, rule" }],
+          "output": [{ "name": "Context", "type": "Relevant code, callers, tests, guidance, examples" }]
+        },
+        "responsibilities": [
+          "Finds the vulnerable code, its callers and the tests that cover it.",
+          "Adds the rule's fix guidance and similar fixes that were merged.",
+          "Keeps the context small enough for the model to use well."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Missing context",
+            "impact": "The fix breaks a caller the model never saw.",
+            "mitigation": "Include callers from the symbol graph; rely on tests to catch the rest."
+          },
+          {
+            "scenario": "Too much context",
+            "impact": "The model loses track of the task.",
+            "mitigation": "Rank and trim; fetch more through tools only when needed."
+          }
+        ]
+      }
+    },
+    {
+      "id": "sandbox",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Sandbox Build & Test",
+        "layer": "processing",
+        "criticality": "critical",
+        "tech": ["Disposable containers", "No secrets", "Package mirror only"],
+        "io": {
+          "input": [{ "name": "Patch", "type": "Diff against the commit" }],
+          "output": [{ "name": "Results", "type": "Build log, test results, rescan" }]
+        },
+        "responsibilities": [
+          "Applies the patch in a fresh, isolated container.",
+          "Builds, runs the tests, and reruns the scanner for the original finding.",
+          "Has no credentials and no open network, so nothing the code does can leak out."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Tests need services that are not there",
+            "impact": "Every patch fails for reasons unrelated to the fix.",
+            "mitigation": "Run the subset of tests that works offline; record what was skipped."
+          },
+          {
+            "scenario": "Sandbox escape",
+            "impact": "Untrusted code reaches internal systems.",
+            "mitigation": "Strong isolation, no credentials, short-lived machines."
+          }
+        ]
+      }
+    },
+    {
+      "id": "judge",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Validators & Judge",
+        "layer": "processing",
+        "criticality": "critical",
+        "tech": ["Rescan", "Diff checks", "LLM judge"],
+        "io": {
+          "input": [{ "name": "Candidate", "type": "Patch + results + transcript" }],
+          "output": [{ "name": "Verdict", "type": "Open PR, or ticket, with a confidence score" }]
+        },
+        "responsibilities": [
+          "Requires proof: finding gone, no new findings, tests pass, diff small and focused.",
+          "Scores confidence and blocks anything below the bar.",
+          "Turns failures into useful notes for a human."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Judge too lenient",
+            "impact": "Bad fixes reach reviewers, who stop trusting the agent.",
+            "mitigation": "Calibrate the judge against human review outcomes."
+          },
+          {
+            "scenario": "Judge too strict",
+            "impact": "Good fixes never ship.",
+            "mitigation": "Track blocked candidates that humans later approve."
+          }
+        ]
+      }
+    },
+    {
+      "id": "pr",
+      "type": "systemNode",
+      "position": { "x": 1520, "y": 240 },
+      "data": {
+        "label": "Pull Request & Reviewer",
+        "layer": "client",
+        "criticality": "async",
+        "tech": ["Code review", "CI"],
+        "io": {
+          "input": [{ "name": "Pull request", "type": "Diff + explanation + evidence, AI-labelled" }],
+          "output": [{ "name": "Outcome", "type": "merged / changes requested / closed / reverted later" }]
+        },
+        "responsibilities": [
+          "A human owner reviews every AI-written code change.",
+          "CI runs again in the real environment.",
+          "The outcome becomes a signal for evaluation."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Reviewers rubber-stamp",
+            "impact": "Wrong fixes merge because 'the bot checked it'.",
+            "mitigation": "Make the evidence easy to check; sample merged fixes for audit."
+          },
+          {
+            "scenario": "Pull request is never reviewed",
+            "impact": "The finding stays open.",
+            "mitigation": "Deadlines and reminders through the remediation platform."
+          }
+        ]
+      }
+    },
+    {
+      "id": "evals",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 480 },
+      "data": {
+        "label": "Eval Set & Metrics",
+        "layer": "storage",
+        "criticality": "async",
+        "tech": ["Benchmark of past findings", "Metrics warehouse"],
+        "io": {
+          "input": [{ "name": "Outcomes", "type": "Merged, rejected, reverted, per fix type" }],
+          "output": [{ "name": "Scores", "type": "Fix rate on the test set; merge and revert rates live" }]
+        },
+        "responsibilities": [
+          "Keeps a fixed set of past findings with known-good fixes to test every change against.",
+          "Tracks live merge rate, revert rate and review time by rule and language.",
+          "Decides which kinds of findings the agent is trusted with."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Test set leaks into training data or prompts",
+            "impact": "Scores look great but mean nothing.",
+            "mitigation": "Keep a hidden held-out set; refresh it with new findings."
+          },
+          {
+            "scenario": "Measuring only merges",
+            "impact": "Misses fixes that merged and were reverted later.",
+            "mitigation": "Track reverts and reopened findings for 30 days."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-task-orch", "source": "task", "sourceHandle": "r", "target": "orchestrator", "targetHandle": "l", "data": { "flow": "task", "payload": "fix finding: SQL injection", "steps": [1] } },
+    { "id": "e-orch-context", "source": "orchestrator", "sourceHandle": "b", "target": "context", "targetHandle": "r", "data": { "flow": "task", "payload": "code, callers, tests, guidance", "steps": [2], "bidirectional": true } },
+    { "id": "e-orch-llm", "source": "orchestrator", "sourceHandle": "t", "target": "llm", "targetHandle": "b", "data": { "flow": "loop", "payload": "context ⇄ tool calls", "steps": [3, 5], "bidirectional": true } },
+    { "id": "e-orch-sandbox", "source": "orchestrator", "sourceHandle": "r", "target": "sandbox", "targetHandle": "l", "data": { "flow": "loop", "payload": "apply patch ⇄ build + test results", "steps": [4, 5], "bidirectional": true } },
+    { "id": "e-sandbox-judge", "source": "sandbox", "sourceHandle": "r", "target": "judge", "targetHandle": "l", "data": { "flow": "loop", "payload": "patch + evidence", "steps": [6] } },
+    { "id": "e-judge-pr", "source": "judge", "sourceHandle": "r", "target": "pr", "targetHandle": "l", "data": { "flow": "eval", "payload": "open PR with explanation", "steps": [7] } },
+    { "id": "e-pr-evals", "source": "pr", "sourceHandle": "b", "target": "evals", "targetHandle": "r", "data": { "flow": "eval", "payload": "merged / rejected / reverted", "steps": [8] } },
+    { "id": "e-evals-orch", "source": "evals", "sourceHandle": "l", "target": "orchestrator", "targetHandle": "b", "data": { "flow": "eval", "payload": "run the test set before any change", "steps": [8] } }
+  ]
+}

@@ -2,6 +2,7 @@
   "systems": [
     { "id": "rag-ai", "title": "RAG AI Application", "category": "AI & Machine Learning", "file": "rag-ai.json", "description": "Retrieval-Augmented Generation: ground LLM answers in your own documents." },
     { "id": "ai-agent", "title": "AI Agent with Tool Use", "category": "AI & Machine Learning", "file": "ai-agent.json", "description": "Planner loop, tool calls, memory, and guardrails around an LLM." },
+    { "id": "ai-fix-agent", "title": "AI Code-Fix Agent", "category": "AI & Machine Learning", "file": "ai-fix-agent.json", "description": "An agent that patches security findings, proves the fix in a sandbox, and is measured." },
     { "id": "llm-serving", "title": "LLM Inference Serving", "category": "AI & Machine Learning", "file": "llm-serving.json", "description": "GPU batching, KV cache, token streaming, and autoscaling." },
     { "id": "recommendation-engine", "title": "Recommendation Engine", "category": "AI & Machine Learning", "file": "recommendation-engine.json", "description": "Candidate generation, ranking, and real-time feedback signals." },
     { "id": "ml-training-pipeline", "title": "ML Training & Feature Store", "category": "AI & Machine Learning", "file": "ml-training-pipeline.json", "description": "Offline/online features, training jobs, model registry, and deployment." },
@@ -30,6 +31,9 @@
     { "id": "api-rate-limiter", "title": "API Rate Limiter", "category": "Security & Identity", "file": "api-rate-limiter.json", "description": "Token buckets, distributed counters, and quota enforcement at the edge." },
     { "id": "secrets-management", "title": "Secrets Management", "category": "Security & Identity", "file": "secrets-management.json", "description": "Vaults, envelope encryption, rotation, and short-lived credentials." },
     { "id": "authorization", "title": "Fine-Grained Authorization", "category": "Security & Identity", "file": "authorization.json", "description": "Relationship-based access control (Zanzibar-style) policy checks." },
+    { "id": "dependency-updates", "title": "Automated Dependency Updates", "category": "Security & Identity", "file": "dependency-updates.json", "description": "Bots that bump vulnerable packages across thousands of repos with safe pull requests." },
+    { "id": "vuln-remediation", "title": "Fleet-Wide Vulnerability Remediation", "category": "Security & Identity", "file": "vuln-remediation.json", "description": "Dedupe scanner findings, route to owners, rank by risk, auto-fix, and track KPIs." },
+    { "id": "supply-chain", "title": "Software Supply Chain Security", "category": "Security & Identity", "file": "supply-chain.json", "description": "Vetted dependencies, isolated builds, SBOMs, signing, and deploy-time verification." },
 
     { "id": "crm-pipeline", "title": "CRM Data Pipeline", "category": "Data & Analytics", "file": "crm-pipeline.json", "description": "Product events and CRM changes unified into a customer profile and synced back to sales." },
     { "id": "clickstream-analytics", "title": "Real-Time Analytics", "category": "Data & Analytics", "file": "clickstream-analytics.json", "description": "Stream processing, windowed aggregations, and OLAP dashboards." },

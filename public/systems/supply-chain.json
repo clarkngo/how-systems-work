@@ -1,0 +1,289 @@
+{
+  "schemaVersion": 1,
+  "id": "supply-chain",
+  "title": "Software Supply Chain Security",
+  "summary": "Attackers have learned that it is easier to poison what you build from than to break what you run: a malicious package, a compromised build server, a tampered artifact. Supply chain security makes every step from commit to deployment checkable. Dependencies come only through a vetted mirror, builds run in clean isolated machines, and every artifact ships with a signed list of what is inside it and how it was made. Production refuses anything it cannot verify. And when the next big vulnerability is announced, the company can answer 'where are we using it?' in minutes.",
+  "flows": {
+    "build": { "label": "Build", "color": "#38bdf8" },
+    "attest": { "label": "Sign & attest", "color": "#fbbf24" },
+    "verify": { "label": "Verify & respond", "color": "#34d399" }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "A reviewed commit lands", "text": "A developer merges a reviewed change into the protected main branch. Branch protection requires an approving review and passing checks, so no single person can push code to production alone." },
+    { "step": 2, "title": "Fetch dependencies safely", "text": "The build runs on a fresh, isolated machine that can only reach the internal package mirror. Every dependency is pinned by version and hash. The mirror blocks known-malicious packages and look-alikes such as 'reqeusts'." },
+    { "step": 3, "title": "Record what went in", "text": "The build produces the artifact plus a software bill of materials (SBOM) listing every component and version, including transitive ones. A provenance record says which commit, which builder and which steps produced it." },
+    { "step": 4, "title": "Sign it", "text": "The signing service signs the artifact and its records using a key kept in a hardware security module, or a short-lived certificate tied to the build's identity. Signatures go to a tamper-evident log." },
+    { "step": 5, "title": "Store it", "text": "The artifact, SBOM and provenance are pushed to the artifact registry. They are addressed by their content hash, so they cannot be swapped later." },
+    { "step": 6, "title": "Verify before deploy", "text": "The deploy admission policy checks the signature, that a trusted builder made it from the protected branch, and that the SBOM has no unwaived critical vulnerabilities. An unsigned image built on a laptop is rejected." },
+    { "step": 7, "title": "A new vulnerability is announced", "text": "A critical bug is published in a widely used logging library. The company searches all stored SBOMs and finds it in 312 artifacts, 41 of them running in production, within minutes." },
+    { "step": 8, "title": "Fix and rebuild", "text": "The affected teams get findings and fix pull requests through the remediation platform. The fixed versions go back through the same path: mirror, clean build, sign, verify." }
+  ],
+  "nodes": [
+    {
+      "id": "source",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Source Repository",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["Git", "Branch protection", "Signed commits"],
+        "io": {
+          "input": [{ "name": "Fixes", "type": "Pull requests from people and bots" }],
+          "output": [{ "name": "Commit", "type": "Reviewed commit on main" }]
+        },
+        "responsibilities": [
+          "Requires review and passing checks before anything reaches the main branch.",
+          "Records who wrote and who approved each change.",
+          "Limits who can change the build configuration itself."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Stolen developer credentials",
+            "impact": "An attacker pushes code as a trusted person.",
+            "mitigation": "Phishing-resistant sign-in; required reviews; no direct pushes to main."
+          },
+          {
+            "scenario": "Build config changed in the same pull request",
+            "impact": "A change can turn off the checks that would catch it.",
+            "mitigation": "Extra owners must approve changes to build and CI files."
+          }
+        ]
+      }
+    },
+    {
+      "id": "mirror",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 0 },
+      "data": {
+        "label": "Package Mirror",
+        "layer": "gateway",
+        "criticality": "critical",
+        "tech": ["Artifact proxy", "Malware scanning", "Allow lists"],
+        "io": {
+          "input": [{ "name": "Request", "type": "log-lib@2.17.1 sha256:…" }],
+          "output": [{ "name": "Package", "type": "Vetted, cached copy, or blocked" }]
+        },
+        "responsibilities": [
+          "Is the only way builds can get open-source packages.",
+          "Blocks known-malicious, look-alike and suspiciously new packages.",
+          "Keeps copies, so builds still work if a package is deleted upstream."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Dependency confusion",
+            "impact": "A public package with the same name as an internal one gets installed.",
+            "mitigation": "Reserve internal names; the mirror always prefers the internal feed."
+          },
+          {
+            "scenario": "Mirror outage",
+            "impact": "No builds anywhere.",
+            "mitigation": "Replicated mirror with cached copies; it is a critical service."
+          }
+        ]
+      }
+    },
+    {
+      "id": "build",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Isolated Build",
+        "layer": "processing",
+        "criticality": "critical",
+        "tech": ["Ephemeral builders", "Pinned dependencies", "Hermetic builds"],
+        "io": {
+          "input": [{ "name": "Commit", "type": "Source + build definition" }],
+          "output": [{ "name": "Artifact", "type": "Container image or package + build log" }]
+        },
+        "responsibilities": [
+          "Builds on a fresh machine that is thrown away afterwards.",
+          "Uses only pinned, hashed dependencies from the mirror.",
+          "Produces the same output from the same input, so others can check it."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Compromised long-lived build server",
+            "impact": "Every artifact it builds can be tampered with.",
+            "mitigation": "Ephemeral builders; nothing persists between builds."
+          },
+          {
+            "scenario": "Build fetches from the internet",
+            "impact": "Unvetted code enters the artifact.",
+            "mitigation": "No network except the mirror."
+          }
+        ]
+      }
+    },
+    {
+      "id": "sbom",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "SBOM & Provenance",
+        "layer": "processing",
+        "criticality": "degradable",
+        "tech": ["SPDX / CycloneDX", "SLSA provenance"],
+        "io": {
+          "input": [{ "name": "Build", "type": "Artifact + resolved dependency list + build info" }],
+          "output": [{ "name": "Attestations", "type": "SBOM + provenance { commit, builder, steps }" }]
+        },
+        "responsibilities": [
+          "Lists every component and version inside the artifact, including transitive ones.",
+          "Records where the artifact came from: commit, builder, steps.",
+          "Is generated by the build platform, not the project, so a project cannot fake it."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Incomplete SBOM",
+            "impact": "A vulnerable component is invisible when a new CVE lands.",
+            "mitigation": "Generate from the resolved build graph, not from manifests alone."
+          },
+          {
+            "scenario": "Project writes its own provenance",
+            "impact": "It can claim anything.",
+            "mitigation": "Only the trusted builder can create and sign provenance."
+          }
+        ]
+      }
+    },
+    {
+      "id": "signer",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 0 },
+      "data": {
+        "label": "Signing Service",
+        "layer": "gateway",
+        "criticality": "critical",
+        "tech": ["HSM keys", "Short-lived certificates", "Transparency log"],
+        "io": {
+          "input": [{ "name": "Digest", "type": "sha256 of artifact + attestations" }],
+          "output": [{ "name": "Signature", "type": "Signature + certificate, recorded in a log" }]
+        },
+        "responsibilities": [
+          "Signs only for trusted builders, proven by the build's identity.",
+          "Keeps keys in hardware, or uses short-lived certificates so there is no long-lived key to steal.",
+          "Records every signature in a tamper-evident log."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Signing key leaked",
+            "impact": "Attackers can sign malware as you.",
+            "mitigation": "Keys never leave the HSM; short-lived certificates; rotate and revoke."
+          },
+          {
+            "scenario": "Certificate expires unnoticed",
+            "impact": "All builds fail to sign, or deploys reject valid artifacts.",
+            "mitigation": "Automated renewal and expiry alerts."
+          }
+        ]
+      }
+    },
+    {
+      "id": "registry",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "Artifact Registry",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Container registry", "Content-addressed storage"],
+        "io": {
+          "input": [{ "name": "Push", "type": "Artifact + SBOM + provenance + signatures" }],
+          "output": [{ "name": "Pull", "type": "By digest, with its attestations" }]
+        },
+        "responsibilities": [
+          "Stores artifacts by content hash, so they cannot be swapped.",
+          "Keeps the SBOM, provenance and signatures with each artifact.",
+          "Answers 'which artifacts contain component X?'."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Deploying by mutable tag ('latest')",
+            "impact": "What runs is not what was verified.",
+            "mitigation": "Deploy by digest only."
+          },
+          {
+            "scenario": "Registry write access too broad",
+            "impact": "Someone overwrites an artifact.",
+            "mitigation": "Only the build platform can push; artifacts are immutable."
+          }
+        ]
+      }
+    },
+    {
+      "id": "admission",
+      "type": "systemNode",
+      "position": { "x": 1520, "y": 240 },
+      "data": {
+        "label": "Deploy Admission Policy",
+        "layer": "gateway",
+        "criticality": "critical",
+        "tech": ["Policy engine", "Kubernetes admission"],
+        "io": {
+          "input": [{ "name": "Deploy", "type": "image@sha256:…" }],
+          "output": [{ "name": "Decision", "type": "allow / deny with reason" }]
+        },
+        "responsibilities": [
+          "Checks the signature and that a trusted builder made the artifact from the protected branch.",
+          "Blocks artifacts whose SBOM has unwaived critical vulnerabilities.",
+          "Logs every decision for audits."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Policy too strict during an incident",
+            "impact": "An urgent fix cannot be deployed.",
+            "mitigation": "Audited break-glass path, reviewed afterwards."
+          },
+          {
+            "scenario": "Policy only in warn mode",
+            "impact": "Nothing is actually blocked.",
+            "mitigation": "Roll out from warn to enforce, measuring what would be blocked."
+          }
+        ]
+      }
+    },
+    {
+      "id": "vulnmatch",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 480 },
+      "data": {
+        "label": "Vulnerability Matching",
+        "layer": "processing",
+        "criticality": "async",
+        "tech": ["SBOM index", "Advisory feeds"],
+        "io": {
+          "input": [{ "name": "Advisory", "type": "New CVE in log-lib < 2.17.1" }],
+          "output": [{ "name": "Impact", "type": "Affected artifacts, deployments and owners" }]
+        },
+        "responsibilities": [
+          "Matches every new advisory against all stored SBOMs.",
+          "Finds which affected artifacts are actually running, and where.",
+          "Sends findings to the remediation platform for fixing."
+        ],
+        "failureModes": [
+          {
+            "scenario": "No SBOMs for old artifacts",
+            "impact": "Weeks of manual searching during a crisis.",
+            "mitigation": "Backfill SBOMs by scanning existing images."
+          },
+          {
+            "scenario": "Noise from unused components",
+            "impact": "Teams chase findings that cannot be reached.",
+            "mitigation": "Add reachability analysis to rank what is really used."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-source-build", "source": "source", "sourceHandle": "r", "target": "build", "targetHandle": "l", "data": { "flow": "build", "payload": "reviewed commit on main", "steps": [1] } },
+    { "id": "e-build-mirror", "source": "build", "sourceHandle": "t", "target": "mirror", "targetHandle": "b", "data": { "flow": "build", "payload": "pinned + hashed dependencies", "steps": [2], "bidirectional": true } },
+    { "id": "e-build-sbom", "source": "build", "sourceHandle": "r", "target": "sbom", "targetHandle": "l", "data": { "flow": "attest", "payload": "artifact + resolved dependencies", "steps": [3] } },
+    { "id": "e-sbom-signer", "source": "sbom", "sourceHandle": "t", "target": "signer", "targetHandle": "b", "data": { "flow": "attest", "payload": "digest ⇄ signature", "steps": [4], "bidirectional": true } },
+    { "id": "e-sbom-registry", "source": "sbom", "sourceHandle": "r", "target": "registry", "targetHandle": "l", "data": { "flow": "attest", "payload": "signed artifact + SBOM + provenance", "steps": [5] } },
+    { "id": "e-registry-admission", "source": "registry", "sourceHandle": "r", "target": "admission", "targetHandle": "l", "data": { "flow": "verify", "payload": "verify signature + provenance + SBOM", "steps": [6] } },
+    { "id": "e-registry-vulnmatch", "source": "registry", "sourceHandle": "b", "target": "vulnmatch", "targetHandle": "t", "data": { "flow": "verify", "payload": "search all SBOMs", "steps": [7], "bidirectional": true } },
+    { "id": "e-vulnmatch-source", "source": "vulnmatch", "sourceHandle": "l", "target": "source", "targetHandle": "b", "data": { "flow": "verify", "payload": "findings + fix pull requests", "steps": [8] } }
+  ]
+}
