@@ -3,6 +3,7 @@ import { ArrowLeft, BarChart3, CheckCircle2, GraduationCap, RotateCcw } from 'lu
 import { loadProgress } from '../lib/learn';
 import { loadStats, masteredCount } from '../lib/drills';
 import { PATH, nextOnPath } from '../lib/path';
+import { TRACKS, trackSystems } from '../lib/tracks';
 import { PATTERNS } from '../lib/patterns';
 import { GLOSSARY, glossaryById } from '../lib/glossary';
 import { BUILDUPS } from '../lib/buildup';
@@ -147,6 +148,34 @@ export default function ProgressPage({ systems, index, onLearn }) {
               );
             })}
           </ol>
+        </section>
+
+        <section>
+          <h3 className="text-lg font-semibold text-slate-100">Study tracks</h3>
+          <ul className="mt-3 space-y-3">
+            {TRACKS.map((t) => {
+              const inTrack = trackSystems(t).filter((s) => byId.get(s.id)?.file);
+              const learned = inTrack.reduce((n, s) => n + Math.min(learnedIn(s.id), sizes.get(s.id) ?? 0), 0);
+              const total = inTrack.reduce((n, s) => n + (sizes.get(s.id) ?? 0), 0);
+              const doneCount = inTrack.filter((s) => sizes.has(s.id) && learnedIn(s.id) >= sizes.get(s.id)).length;
+              return (
+                <li key={t.id} className={card}>
+                  <div className="mb-2 flex items-center justify-between gap-2 text-sm">
+                    <span className="font-medium text-slate-100">{t.title}</span>
+                    <span className="flex items-center gap-3 text-xs">
+                      <span className="text-slate-400">
+                        {doneCount}/{inTrack.length} learned
+                      </span>
+                      <a href={`#/track/${t.id}`} className="text-sky-400 hover:text-sky-300">
+                        Open
+                      </a>
+                    </span>
+                  </div>
+                  <Bar value={learned} total={total} />
+                </li>
+              );
+            })}
+          </ul>
         </section>
 
         {started.length > 0 && (

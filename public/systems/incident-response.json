@@ -1,0 +1,290 @@
+{
+  "schemaVersion": 1,
+  "id": "incident-response",
+  "title": "Incident Response & On-Call",
+  "summary": "Every production service will break eventually, often at night. Incident response is the system of people and tools that turns 'something is wrong' into 'it is fixed and won't happen the same way again'. Alerts fire only when users are really affected, the right on-call engineer is woken up and becomes the person responsible (the DRI), and they restore service first, usually by rolling back, before hunting for the root cause. Afterwards a blameless review turns what went wrong into tracked repair work.",
+  "flows": {
+    "detect": { "label": "Detect & page", "color": "#f87171" },
+    "respond": { "label": "Respond & mitigate", "color": "#38bdf8" },
+    "learn": { "label": "Learn & repair", "color": "#34d399", "animated": false }
+  },
+  "walkthrough": [
+    { "step": 1, "title": "Something goes wrong", "text": "At 2:10 am the service that opens fix pull requests starts failing: its error rate jumps from 0.1% to 4%. Metrics, logs and traces record it." },
+    { "step": 2, "title": "An alert fires", "text": "The alert is tied to a service level objective: 99.9% of jobs succeed. It fires because the error budget is burning fast for 5 minutes, not because of one blip. Related alerts from the same cause are grouped into one." },
+    { "step": 3, "title": "Page the on-call engineer", "text": "The incident manager opens an incident, sets an initial severity from the impact (Sev 2: degraded, no full outage), and pages the owning team's on-call engineer by phone and app. If nobody acknowledges within 15 minutes, it escalates to the backup, then the manager." },
+    { "step": 4, "title": "The DRI takes charge", "text": "The engineer acknowledges and becomes the DRI, the one person responsible for this incident. They post a first update: what is known, who is affected, and when the next update will come." },
+    { "step": 5, "title": "Diagnose with the runbook", "text": "The runbook for 'pull request creation failing' says: check recent deploys, then the health of dependencies. The dashboards show a deploy 20 minutes ago and a flood of 'rate limited' responses from the code host's API." },
+    { "step": 6, "title": "Mitigate first", "text": "Restoring service comes before finding the root cause. The DRI rolls back the deploy and turns off the fix campaign with a feature flag so it stops hammering the API. Production changes are approved and logged." },
+    { "step": 7, "title": "Confirm and resolve", "text": "The error rate returns to 0.1%. The DRI watches it for 30 minutes, posts the all-clear and resolves the incident. Its full timeline is saved." },
+    { "step": 8, "title": "Blameless review", "text": "Within a week the team writes a postmortem: what happened, why tests and canaries did not catch it (a new retry loop with no limit), and repair items with owners: cap retries, alert on rate limiting, add a canary stage. Each item is tracked until it is done." }
+  ],
+  "nodes": [
+    {
+      "id": "telemetry",
+      "type": "systemNode",
+      "position": { "x": 0, "y": 240 },
+      "data": {
+        "label": "Metrics, Logs & Traces",
+        "layer": "storage",
+        "criticality": "critical",
+        "tech": ["Prometheus / Azure Monitor", "Log store", "Distributed tracing"],
+        "io": {
+          "input": [{ "name": "Telemetry", "type": "Requests, errors, latency, saturation" }],
+          "output": [{ "name": "Signals", "type": "Time series and searchable logs" }]
+        },
+        "responsibilities": [
+          "Records what every service is doing: request rate, errors, latency, resource use.",
+          "Lets the DRI follow a single failing request across services.",
+          "Shows when a fix has worked, not just when something broke."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Monitoring runs on the same system it monitors",
+            "impact": "When production goes down, so do the alerts.",
+            "mitigation": "Host monitoring separately and alert if telemetry stops arriving."
+          },
+          {
+            "scenario": "Only infrastructure metrics, no user-facing ones",
+            "impact": "CPU looks fine while users see errors.",
+            "mitigation": "Measure what users experience: success rate and latency per operation."
+          }
+        ]
+      }
+    },
+    {
+      "id": "alerting",
+      "type": "systemNode",
+      "position": { "x": 380, "y": 240 },
+      "data": {
+        "label": "Alert Rules & SLOs",
+        "layer": "processing",
+        "criticality": "critical",
+        "tech": ["SLO burn-rate alerts", "Alert grouping"],
+        "io": {
+          "input": [{ "name": "Signals", "type": "Error rate 4% for 5 min" }],
+          "output": [{ "name": "Alert", "type": "{ service, slo, burnRate, severity, links }" }]
+        },
+        "responsibilities": [
+          "Alerts on symptoms users feel, measured against a service level objective.",
+          "Waits for a sustained problem, so a single blip does not wake anyone.",
+          "Groups alerts with the same cause into one."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Too many noisy alerts",
+            "impact": "Alert fatigue: on-call engineers start ignoring pages, including real ones.",
+            "mitigation": "Review every page; delete or fix any alert that did not need a human."
+          },
+          {
+            "scenario": "Missing alert",
+            "impact": "Users find the outage before the team does.",
+            "mitigation": "Every postmortem asks 'why didn't we get alerted sooner?'."
+          }
+        ]
+      }
+    },
+    {
+      "id": "incident",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 240 },
+      "data": {
+        "label": "Incident Manager",
+        "layer": "gateway",
+        "criticality": "critical",
+        "tech": ["IcM / PagerDuty-style tool", "Service ownership"],
+        "io": {
+          "input": [{ "name": "Alert", "type": "From monitoring or a human report" }],
+          "output": [{ "name": "Incident", "type": "{ id, severity, owner, timeline, status }" }]
+        },
+        "responsibilities": [
+          "Opens one incident per problem, sets severity, and links related alerts.",
+          "Routes to the owning team using the service catalog.",
+          "Keeps the timeline and status updates that stakeholders read."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Wrong owning team",
+            "impact": "The wrong person is woken up and minutes are lost transferring.",
+            "mitigation": "Keep service ownership current; make transfers one click."
+          },
+          {
+            "scenario": "Severity set too low",
+            "impact": "A wide outage gets a slow response.",
+            "mitigation": "Severity from measured impact; anyone can raise it."
+          }
+        ]
+      }
+    },
+    {
+      "id": "paging",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 0 },
+      "data": {
+        "label": "Paging & On-Call Schedule",
+        "layer": "external",
+        "criticality": "critical",
+        "tech": ["Phone, SMS, app push", "Rotations"],
+        "io": {
+          "input": [{ "name": "Page", "type": "{ team, severity, incidentId }" }],
+          "output": [{ "name": "Notification", "type": "Call + push until acknowledged" }]
+        },
+        "responsibilities": [
+          "Knows who is on call for each team right now, and who is backup.",
+          "Keeps notifying until someone acknowledges.",
+          "Escalates to the backup, then the manager, if nobody answers in time."
+        ],
+        "failureModes": [
+          {
+            "scenario": "On-call engineer's phone is silent",
+            "impact": "Nobody responds.",
+            "mitigation": "Escalate automatically after 15 minutes; test pages regularly."
+          },
+          {
+            "scenario": "Same person paged every night",
+            "impact": "Burnout and slower, worse decisions.",
+            "mitigation": "Fair rotations, follow-the-sun handoffs, and track pages per shift."
+          }
+        ]
+      }
+    },
+    {
+      "id": "dri",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 240 },
+      "data": {
+        "label": "On-Call Engineer (DRI)",
+        "layer": "client",
+        "criticality": "critical",
+        "tech": ["Incident bridge", "Chat", "Status updates"],
+        "io": {
+          "input": [{ "name": "Page", "type": "Incident + links to dashboards and runbook" }],
+          "output": [{ "name": "Actions", "type": "Acknowledge, update, mitigate, resolve" }]
+        },
+        "responsibilities": [
+          "Is the single person responsible until the incident is handed off or resolved.",
+          "Restores service first, then looks for the root cause.",
+          "Posts regular updates and pulls in other teams when needed."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Hunting for the root cause during the outage",
+            "impact": "Users suffer for hours while the fix was one rollback away.",
+            "mitigation": "Mitigate first: roll back, fail over, or turn the feature off."
+          },
+          {
+            "scenario": "Too many people, nobody in charge",
+            "impact": "Conflicting changes make it worse.",
+            "mitigation": "One DRI decides; others are asked for specific tasks."
+          }
+        ]
+      }
+    },
+    {
+      "id": "runbooks",
+      "type": "systemNode",
+      "position": { "x": 1140, "y": 480 },
+      "data": {
+        "label": "Runbooks & Dashboards",
+        "layer": "storage",
+        "criticality": "degradable",
+        "tech": ["Wiki / TSG docs", "Dashboards"],
+        "io": {
+          "input": [{ "name": "Lookup", "type": "Alert name → guide" }],
+          "output": [{ "name": "Guide", "type": "Checks to run, safe mitigations, who to call" }]
+        },
+        "responsibilities": [
+          "Tell the DRI what to check and which mitigations are safe, step by step.",
+          "Link straight to the dashboards for that service.",
+          "Are updated after every incident that found them lacking."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Out-of-date runbook",
+            "impact": "Following it makes things worse.",
+            "mitigation": "Review runbooks in each postmortem; link each alert to one."
+          },
+          {
+            "scenario": "Runbook steps nobody has tried",
+            "impact": "They fail at 3 am.",
+            "mitigation": "Practise them in game days; automate the common ones."
+          }
+        ]
+      }
+    },
+    {
+      "id": "mitigation",
+      "type": "systemNode",
+      "position": { "x": 1520, "y": 240 },
+      "data": {
+        "label": "Mitigation Tools",
+        "layer": "processing",
+        "criticality": "critical",
+        "tech": ["Deploy rollback", "Feature flags", "Failover", "Throttling"],
+        "io": {
+          "input": [{ "name": "Action", "type": "Roll back to version 412 (approved)" }],
+          "output": [{ "name": "Change", "type": "Applied, logged, reversible" }]
+        },
+        "responsibilities": [
+          "Offers quick, safe ways to stop the damage: roll back, disable a feature, fail over, shed load.",
+          "Requires approval for production changes and logs who did what.",
+          "Makes every action easy to reverse."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Rollback is slow or untested",
+            "impact": "The quickest fix takes an hour.",
+            "mitigation": "Practise rollbacks; every deploy must be reversible."
+          },
+          {
+            "scenario": "Emergency access with no audit",
+            "impact": "Risky changes nobody can trace later.",
+            "mitigation": "Time-limited, approved access with a full log."
+          }
+        ]
+      }
+    },
+    {
+      "id": "postmortem",
+      "type": "systemNode",
+      "position": { "x": 760, "y": 480 },
+      "data": {
+        "label": "Postmortems & Repair Items",
+        "layer": "storage",
+        "criticality": "async",
+        "tech": ["Postmortem template", "Work item tracking"],
+        "io": {
+          "input": [{ "name": "Timeline", "type": "Events, decisions, impact" }],
+          "output": [{ "name": "Repair items", "type": "Owned, prioritized fixes" }]
+        },
+        "responsibilities": [
+          "Records what happened and why, without blaming people.",
+          "Asks why detection and prevention failed, not just what broke.",
+          "Turns lessons into tracked work items with owners and due dates."
+        ],
+        "failureModes": [
+          {
+            "scenario": "Blame culture",
+            "impact": "People hide mistakes and the same incident happens again.",
+            "mitigation": "Blameless reviews that focus on systems and missing safeguards."
+          },
+          {
+            "scenario": "Repair items never done",
+            "impact": "Repeat incidents.",
+            "mitigation": "Track completion; review overdue items with leadership."
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "id": "e-telemetry-alerting", "source": "telemetry", "sourceHandle": "r", "target": "alerting", "targetHandle": "l", "data": { "flow": "detect", "payload": "error rate 4% for 5 min", "steps": [1, 7] } },
+    { "id": "e-alerting-incident", "source": "alerting", "sourceHandle": "r", "target": "incident", "targetHandle": "l", "data": { "flow": "detect", "payload": "SLO burn-rate alert", "steps": [2] } },
+    { "id": "e-incident-paging", "source": "incident", "sourceHandle": "t", "target": "paging", "targetHandle": "l", "data": { "flow": "detect", "payload": "page Sev 2 to the owning team", "steps": [3] } },
+    { "id": "e-paging-dri", "source": "paging", "sourceHandle": "b", "target": "dri", "targetHandle": "t", "data": { "flow": "detect", "payload": "call until acknowledged; escalate", "steps": [3, 4] } },
+    { "id": "e-dri-incident", "source": "dri", "sourceHandle": "l", "target": "incident", "targetHandle": "r", "data": { "flow": "respond", "payload": "acknowledge, updates, resolve", "steps": [4, 7], "bidirectional": true } },
+    { "id": "e-dri-runbooks", "source": "dri", "sourceHandle": "b", "target": "runbooks", "targetHandle": "t", "data": { "flow": "respond", "payload": "runbook + dashboards", "steps": [5], "bidirectional": true } },
+    { "id": "e-dri-mitigation", "source": "dri", "sourceHandle": "r", "target": "mitigation", "targetHandle": "l", "data": { "flow": "respond", "payload": "roll back + flag off (approved)", "steps": [6] } },
+    { "id": "e-incident-postmortem", "source": "incident", "sourceHandle": "b", "target": "postmortem", "targetHandle": "t", "data": { "flow": "learn", "payload": "timeline + impact", "steps": [8] } },
+    { "id": "e-postmortem-telemetry", "source": "postmortem", "sourceHandle": "l", "target": "telemetry", "targetHandle": "b", "data": { "flow": "learn", "payload": "repair items: new alerts, fixes", "steps": [8] } }
+  ]
+}

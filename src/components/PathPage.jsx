@@ -1,22 +1,24 @@
 import { useMemo } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, GraduationCap, Hammer, Route } from 'lucide-react';
-import { PATH, nextOnPath } from '../lib/path';
+import { ArrowLeft, ArrowRight, CheckCircle2, GraduationCap, Hammer, Route, ShieldCheck } from 'lucide-react';
+import { PATH } from '../lib/path';
+import { TRACKS } from '../lib/tracks';
 import { loadProgress } from '../lib/learn';
 import { loadBuildProgress } from '../lib/progress';
 import { BUILDUPS } from '../lib/buildup';
 import { glossaryById } from '../lib/glossary';
 
-// The learning path: 16 systems in chapters, each adding a few new ideas. Each system
-// shows its progress, the words it introduces, and opens in Learn mode.
-export default function PathPage({ systems, index, onLearn, onBuild }) {
+// The learning path (#/path), or a study track (#/track/<id>): systems in chapters, each
+// with its progress, the words it introduces or the skills it covers, opening in Learn mode.
+export default function PathPage({ systems, index, onLearn, onBuild, track = null }) {
+  const chapters = track ? track.chapters : PATH;
   const progress = useMemo(loadProgress, []);
   const built = useMemo(loadBuildProgress, []);
   const sizes = useMemo(() => new Map((index ?? []).map((s) => [s.id, s.nodes.length])), [index]);
   const byId = new Map(systems.map((s) => [s.id, s]));
   const learnedIn = (id) => (progress[id] ?? []).length;
   const done = (id) => sizes.has(id) && learnedIn(id) >= sizes.get(id);
-  const next = index ? nextOnPath(progress, (id) => sizes.get(id)) : null;
-  const all = PATH.flatMap((c) => c.systems);
+  const all = chapters.flatMap((c) => c.systems).filter((s) => byId.get(s.id)?.file);
+  const next = index ? all.find((s) => learnedIn(s.id) < (sizes.get(s.id) ?? Infinity)) ?? null : null;
   const finished = all.filter((s) => done(s.id)).length;
 
   return (
@@ -28,12 +30,13 @@ export default function PathPage({ systems, index, onLearn, onBuild }) {
         </a>
         <header>
           <h2 className="flex items-center gap-2 text-3xl font-semibold tracking-tight text-slate-50">
-            <Route size={26} className="text-emerald-300" />
-            The learning path
+            {track ? <ShieldCheck size={26} className="text-emerald-300" /> : <Route size={26} className="text-emerald-300" />}
+            {track ? track.title : 'The learning path'}
           </h2>
           <p className="mt-2 text-base leading-relaxed text-slate-400">
-            {all.length} systems in order. Each one adds only a few new ideas to what you've already seen, so nothing arrives all at
-            once. Every system opens in Learn mode.
+            {track
+              ? `${track.blurb} ${all.length} systems in order; every one opens in Learn mode.`
+              : `${all.length} systems in order. Each one adds only a few new ideas to what you've already seen, so nothing arrives all at once. Every system opens in Learn mode.`}
           </p>
           <div className="mt-4 flex flex-wrap items-center gap-4">
             {next && byId.get(next.id) && (
@@ -53,7 +56,7 @@ export default function PathPage({ systems, index, onLearn, onBuild }) {
         </header>
 
         <ol className="space-y-8">
-          {PATH.map((chapter, c) => (
+          {chapters.map((chapter, c) => (
             <li key={chapter.id}>
               <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Chapter {c + 1}</h3>
               <p className="text-lg font-semibold text-slate-100">{chapter.title}</p>
@@ -93,12 +96,18 @@ export default function PathPage({ systems, index, onLearn, onBuild }) {
                         ) : null}
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-                        <span className="text-slate-500">New here:</span>
-                        {s.ideas.map((g) => (
-                          <a key={g} href={`#/glossary/${g}`} className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300 hover:text-sky-200">
-                            {glossaryById[g].term}
-                          </a>
-                        ))}
+                        <span className="text-slate-500">{s.ideas ? 'New here:' : 'Covers:'}</span>
+                        {s.ideas
+                          ? s.ideas.map((g) => (
+                              <a key={g} href={`#/glossary/${g}`} className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300 hover:text-sky-200">
+                                {glossaryById[g].term}
+                              </a>
+                            ))
+                          : s.skills.map((k) => (
+                              <span key={k} className="rounded bg-violet-500/15 px-1.5 py-0.5 text-violet-200">
+                                {k}
+                              </span>
+                            ))}
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
                         <button
@@ -129,8 +138,23 @@ export default function PathPage({ systems, index, onLearn, onBuild }) {
             </li>
           ))}
         </ol>
+        {!track && TRACKS.length > 0 && (
+          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-sm">
+            <p className="font-semibold text-slate-100">Studying for a role?</p>
+            <ul className="mt-1 space-y-1">
+              {TRACKS.map((t) => (
+                <li key={t.id}>
+                  <a href={`#/track/${t.id}`} className="text-sky-400 hover:text-sky-300">
+                    {t.title}
+                  </a>
+                  <span className="text-slate-400"> · {t.chapters.reduce((n, c) => n + c.systems.length, 0)} systems</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <p className="text-sm text-slate-400">
-          Finished the path? Every other system is on the{' '}
+          Finished the {track ? 'track' : 'path'}? Every other system is on the{' '}
           <a href="#/" className="text-sky-400 hover:text-sky-300">
             home page
           </a>

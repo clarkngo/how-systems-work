@@ -28,6 +28,7 @@ The address bar always links to what's on screen, so any view can be shared:
 | `#/glossary/<term>` | the glossary, opened at one term (terms and their matching patterns in `src/lib/glossary.js`) |
 | `#/path` | the learning path: 16 systems in five chapters (`src/lib/path.js`) |
 | `#/pattern/<id>` | a design that repeats across systems, and where it's used (`src/lib/patterns.js`; `#/pattern` lists them) |
+| `#/track/<id>` | a study track: systems in order for one goal, such as `security-engineering` (`src/lib/tracks.js`) |
 | `#/progress` | everything learned so far, kept in this browser |
 | `#/<id>` | the system |
 | `#/<id>/step/3` | with walkthrough step 3 selected |

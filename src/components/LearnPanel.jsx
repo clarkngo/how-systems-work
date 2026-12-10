@@ -166,7 +166,7 @@ function Finished({ system, learn, onDrill }) {
           className="flex w-full items-center justify-between gap-2 rounded-md bg-emerald-500 px-3 py-1.5 text-left font-semibold text-slate-950 hover:bg-emerald-400"
         >
           <span>
-            <span className="block text-[10px] font-semibold uppercase tracking-wider text-emerald-950/70">Next on the path</span>
+            <span className="block text-[10px] font-semibold uppercase tracking-wider text-emerald-950/70">{learn.path?.next ?? 'Next on the path'}</span>
             {learn.nextSystem.title}
           </span>
           <ArrowRight size={14} className="shrink-0" />
@@ -175,8 +175,8 @@ function Finished({ system, learn, onDrill }) {
       {learn.onPath && !learn.nextSystem && (
         <p className="text-emerald-200">
           That's the end of the{' '}
-          <a href="#/path" className="underline hover:text-emerald-100">
-            learning path
+          <a href={learn.path?.href ?? '#/path'} className="underline hover:text-emerald-100">
+            {learn.path?.name ?? 'learning path'}
           </a>
           . Well done.
         </p>
