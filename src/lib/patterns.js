@@ -138,6 +138,32 @@ export const PATTERNS = [
     match: /\brate[- ]limit/i,
     seeIt: 'api-rate-limiter',
   },
+  {
+    id: 'normalise-key',
+    name: 'Normalise the key',
+    oneLine: 'Before you look something up or store it, rewrite its key into one standard form, so things that are the same also look the same.',
+    problem: 'The same thing can be written many ways: a link ending a=1&b=2 or b=2&a=1, "Shoes" and "shoes ", the same settings saved in a different order. Each spelling gets its own cache entry or record, so the cache misses, memory fills with copies, and duplicates slip through.',
+    how: [
+      'Decide what makes two requests the same thing, and what makes them different.',
+      'Rewrite every key into one form before using it: sort the parts, lowercase and trim text, and drop parts that never change the answer, like tracking tags and session ids.',
+      'Use that one form everywhere the key appears: the cache, the duplicate check, and the database.',
+    ],
+    watchOut: [
+      'Normalise too much and different things share a key: someone gets the wrong page, or another person’s data.',
+      'Every writer and reader must apply the same rules, or they stop finding each other’s entries.',
+    ],
+    story: {
+      title: '720 orders, one state',
+      text: [
+        'A test tool played every path through a branching story, and remembered each state it had seen so it never explored the same one twice. The key was the state written out as text, in the order things had happened.',
+        'So a player who checked the dashboard and then the logs, and one who checked the logs and then the dashboard, got two different keys for the same state. With six checks there are 720 orders. The tool ran out of 8 GB of memory.',
+        'Sorting the parts before building the key cut 3.65 million states to 168,000, 4½ minutes to 6 seconds, and 8 GB to a third of one. It was safe because nothing in the story cared about the order of those checks.',
+      ],
+    },
+    terms: ['cache', 'dedupe', 'hash'],
+    match: /\bbuilds cache keys|\bcache key includes|\bnormali[sz](?:e|es|ed|ing) (?:and strip|the query|urls|every scanner)|\bcanonical[_ ](?:id|customer)/i,
+    seeIt: 'cdn',
+  },
 ];
 
 export const patternById = Object.fromEntries(PATTERNS.map((p) => [p.id, p]));
