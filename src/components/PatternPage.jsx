@@ -203,6 +203,16 @@ export default function PatternPage({ patternId, index, systems, onLearn }) {
                     ))}
                   </div>
                 </div>
+                {pattern.story && (
+                  <div className={card}>
+                    <h3 className="text-sm font-semibold text-slate-100">When it goes wrong: {pattern.story.title}</h3>
+                    {pattern.story.text.map((t) => (
+                      <p key={t} className="mt-1.5 text-sm leading-relaxed text-slate-400">
+                        {t}
+                      </p>
+                    ))}
+                  </div>
+                )}
                 {see && (
                   <div className={`${card} border-emerald-500/30 bg-emerald-500/5`}>
                     <h3 className="text-sm font-semibold text-slate-100">See it in a real system</h3>
