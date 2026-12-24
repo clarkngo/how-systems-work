@@ -8,6 +8,11 @@ npm run dev        # http://localhost:5173/how-systems-work/
 npm run build      # validates public/systems/*.json, then builds dist/
 ```
 
+
+## Animated prototype
+
+[Rate limiter explainer](https://clarkngo.github.io/animation-styles/clean-vector/) animates `public/systems/api-rate-limiter.json` in a clean vector style: the walkthrough steps light up in turn, and a live token bucket drains and starts returning 429s.
+
 ## Adding a system
 
 1. Create `public/systems/<id>.json` (copy `rag-ai.json` as a template).

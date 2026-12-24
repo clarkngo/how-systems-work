@@ -7,6 +7,7 @@ import LearnPanel from './LearnPanel';
 import BuildPanel from './BuildPanel';
 import { PlayControls, StepProgress } from './Autoplay';
 import Glossed from './Glossed';
+import { ANIMATED } from '../lib/animated';
 
 export function Legend({ flows }) {
   return (
@@ -43,6 +44,11 @@ export default function Sidebar({ system, activeStep, onStepChange, breakMode, d
         <p className="mt-1 text-sm leading-relaxed text-slate-400">
           <Glossed text={system.summary} />
         </p>
+        {ANIMATED[system.id] && (
+          <a href={ANIMATED[system.id]} target="_blank" rel="noopener" className="mt-2 inline-block text-sm font-medium text-sky-300 hover:underline">
+            Watch it as an animated explainer ↗
+          </a>
+        )}
       </section>
 
       {build && <BuildPanel system={system} build={build} />}

@@ -11,6 +11,7 @@ import BuildPanel from './BuildPanel';
 import { MAX_GUESSES } from '../lib/drills';
 import { computeImpact, STATUS } from '../lib/breakage';
 import Glossed from './Glossed';
+import { ANIMATED } from '../lib/animated';
 
 // Incoming and outgoing edges for one node, with the peer node's label.
 function connectionsFor(system, nodeId) {
@@ -164,6 +165,11 @@ function ComponentList({ system, breakMode, down, stepStatus, onToggleDown, onRe
         <p className="mt-1 text-sm leading-relaxed text-slate-400">
           <Glossed text={system.summary} />
         </p>
+        {ANIMATED[system.id] && (
+          <a href={ANIMATED[system.id]} target="_blank" rel="noopener" className="mt-2 inline-block text-sm font-medium text-sky-300 hover:underline">
+            Watch it as an animated explainer ↗
+          </a>
+        )}
       </section>
       {drill?.drill && (
         <DrillPanel system={system} drill={drill.drill} stats={drill.stats} totalSystems={drill.totalSystems} onNext={drill.start} onStop={drill.stop} />
