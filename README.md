@@ -9,9 +9,11 @@ npm run build      # validates public/systems/*.json, then builds dist/
 ```
 
 
-## Animated prototype
+## Animated prototypes
 
 [Rate limiter explainer](https://clarkngo.github.io/animation-styles/clean-vector/) animates `public/systems/api-rate-limiter.json` in a clean vector style: the walkthrough steps light up in turn, and a live token bucket drains and starts returning 429s.
+
+[Edge Town](https://clarkngo.github.io/animation-styles/iso-cdn/) draws `public/systems/cdn.json` as an isometric town: users find the nearest edge through DNS, edges serve hits or ask the origin shield, a 40-user rush collapses into one origin fetch, and a purge empties every cache.
 
 ## Adding a system
 
